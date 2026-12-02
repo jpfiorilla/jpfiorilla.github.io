@@ -519,6 +519,7 @@
     .cell{ min-height: 110px; }
     .cell.editing{ min-height: 220px; }
   }
+  .dot.sound { box-shadow: 0 0 0 2px #7fd3ff; }
 </style>
 </head>
 
@@ -634,6 +635,14 @@
           </div>
 
           <div class="statusLine">All click styles are synthesized (offline).</div>
+
+          <div class="row">
+            <label style="flex:1 1 220px;">Your sounds
+              <input id="soundFiles" type="file" accept="audio/*,.wav,.mp3,.ogg" multiple>
+            </label>
+            <button class="btn danger" id="clearSounds" type="button">Remove All Sounds</button>
+          </div>
+          <div class="statusLine" id="soundStatus">Load audio files from your computer, then pick one per frame with a frame's Edit button. Files stay in this browser on this device and are never uploaded.</div>
         </details>
 
         <div class="card">
@@ -1241,7 +1250,118 @@
   let beatEnabled = [];
   let beatOverrideHz = [];
   let beatColor = [];
+  let beatSound = [];   // per-frame sound name (from "Your sounds"), or null for the click
   let cellRefs = [];
+
+  // ---------------------------
+  // Your sounds (local only: IndexedDB in this browser)
+  // ---------------------------
+  const SOUND_BUFFERS = new Map(); // name -> AudioBuffer
+  const SOUND_DB = "frametric-sounds", SOUND_STORE = "sounds";
+
+  function soundDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open(SOUND_DB, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(SOUND_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function soundDbDo(mode, fn) {
+    const db = await soundDb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(SOUND_STORE, mode);
+      const out = fn(tx.objectStore(SOUND_STORE));
+      tx.oncomplete = () => resolve(out && out.result);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function decodeSound(arrayBuffer) {
+    const ctx = audioCtx || new OfflineAudioContext(1, 1, 48000);
+    return await ctx.decodeAudioData(arrayBuffer.slice(0));
+  }
+  function setSoundStatus(msg) { const el = $("soundStatus"); if (el) el.textContent = msg; }
+
+  async function loadStoredSounds() {
+    try {
+      const db = await soundDb();
+      const entries = await new Promise((resolve, reject) => {
+        const out = [];
+        const tx = db.transaction(SOUND_STORE, "readonly");
+        const req = tx.objectStore(SOUND_STORE).openCursor();
+        req.onsuccess = () => { const c = req.result; if (c) { out.push([c.key, c.value]); c.continue(); } };
+        tx.oncomplete = () => resolve(out);
+        tx.onerror = () => reject(tx.error);
+      });
+      for (const [name, buf] of entries) {
+        try { SOUND_BUFFERS.set(name, await decodeSound(buf)); } catch { /* skip undecodable */ }
+      }
+    } catch { /* IndexedDB unavailable: sounds just won't persist */ }
+    refreshSoundSelects();
+    if (SOUND_BUFFERS.size) setSoundStatus(`${SOUND_BUFFERS.size} sound(s) loaded: ${[...SOUND_BUFFERS.keys()].join(", ")}. Stored only in this browser.`);
+  }
+
+  async function addSoundFiles(files) {
+    let added = 0, failed = [];
+    for (const f of files) {
+      const name = f.name.replace(/\.[^.]+$/, "");
+      try {
+        const buf = await f.arrayBuffer();
+        SOUND_BUFFERS.set(name, await decodeSound(buf));
+        try { await soundDbDo("readwrite", st => st.put(buf, name)); } catch {}
+        added++;
+      } catch { failed.push(f.name); }
+    }
+    refreshSoundSelects();
+    setSoundStatus(`Added ${added} sound(s).` + (failed.length ? ` Couldn't read: ${failed.join(", ")}.` : "") +
+      ` Loaded: ${[...SOUND_BUFFERS.keys()].join(", ") || "none"}. Stored only in this browser.`);
+  }
+
+  async function clearSounds() {
+    SOUND_BUFFERS.clear();
+    try { await soundDbDo("readwrite", st => st.clear()); } catch {}
+    beatSound.fill(null);
+    refreshSoundSelects();
+    setSoundStatus("All sounds removed from this browser.");
+  }
+
+  function refreshSoundSelects() {
+    for (let i = 0; i < cellRefs.length; i++) {
+      const r = cellRefs[i];
+      if (!r || !r.soundSel) continue;
+      const cur = beatSound[i] || "";
+      r.soundSel.innerHTML = "";
+      const def = document.createElement("option");
+      def.value = ""; def.textContent = "Sound: click";
+      r.soundSel.appendChild(def);
+      for (const name of SOUND_BUFFERS.keys()) {
+        const o = document.createElement("option");
+        o.value = name; o.textContent = `Sound: ${name}`;
+        r.soundSel.appendChild(o);
+      }
+      if (cur && !SOUND_BUFFERS.has(cur)) {
+        const o = document.createElement("option");
+        o.value = cur; o.textContent = `Sound: ${cur} (not loaded)`;
+        r.soundSel.appendChild(o);
+      }
+      r.soundSel.value = cur;
+      r.dot.classList.toggle("sound", !!cur);
+      r.cell.dataset.sound = cur ? "1" : "";
+    }
+  }
+
+  function playSample(name, time) {
+    const buf = SOUND_BUFFERS.get(name);
+    if (!buf) return false;
+    const src = audioCtx.createBufferSource();
+    src.buffer = buf;
+    const g = audioCtx.createGain();
+    const vol = parseFloat($("volume").value);
+    g.gain.value = Number.isFinite(vol) ? vol : 0.6;
+    src.connect(g).connect(audioCtx.destination);
+    src.start(time);
+    return true;
+  }
 
   function setRunningUI(running){
     $("runDot").classList.toggle("on", running);
@@ -1424,7 +1544,10 @@
     const spb = secondsPerBeat();
     const ahead = Math.max(0.10, spb * 10);
     while (nextTime < audioCtx.currentTime + ahead) {
-      if (beatEnabled[beatIndex]) click(nextTime, effectiveFreqForBeat(beatIndex));
+      if (beatEnabled[beatIndex]) {
+        const snd = beatSound[beatIndex];
+        if (!(snd && playSample(snd, nextTime))) click(nextTime, effectiveFreqForBeat(beatIndex));
+      }
       nextTime += spb;
       beatIndex = (beatIndex + 1) % beatEnabled.length;
     }
@@ -1647,7 +1770,17 @@
       cell.classList.remove("editing");
     };
 
+    const soundSel = document.createElement("select");
+    soundSel.className = "hzInput";
+    soundSel.onclick = (e) => e.stopPropagation();
+    soundSel.onchange = () => {
+      beatSound[i] = soundSel.value || null;
+      dot.classList.toggle("sound", !!beatSound[i]);
+      cell.dataset.sound = beatSound[i] ? "1" : "";
+    };
+
     hzPanel.appendChild(hzInput);
+    hzPanel.appendChild(soundSel);
     hzPanel.appendChild(colorPicker);
     hzPanel.appendChild(miniRow);
 
@@ -1656,7 +1789,7 @@
     cell.appendChild(editBtn);
     cell.appendChild(hzPanel);
 
-    return { cell, cb, dot, hzInput, hzPanel, colorPicker };
+    return { cell, cb, dot, hzInput, hzPanel, colorPicker, soundSel };
   }
 
   let phTimer = null;
@@ -1679,6 +1812,7 @@
     beatEnabled = new Array(safeBeats).fill(false);
     beatOverrideHz = new Array(safeBeats).fill(null);
     beatColor = new Array(safeBeats).fill("none");
+    beatSound = new Array(safeBeats).fill(null);
 
     if (safeBeats > 0) beatEnabled[0] = true;
 
@@ -1694,6 +1828,7 @@
       frag.appendChild(ref.cell);
     }
     grid.appendChild(frag);
+    refreshSoundSelects();
 
     refreshDefaultPlaceholders();
     closeAllEditors();
@@ -1774,6 +1909,7 @@
       enabled: beatEnabled,
       overrides: beatOverrideHz,
       colors: beatColor,
+      sounds: beatSound,
       notes: ($("presetNotes").value || "").trim()
     };
   }
@@ -1811,6 +1947,9 @@
       beatColor = beatColor.concat(new Array(beatEnabled.length - beatColor.length).fill("none"));
     }
     beatColor = beatColor.slice(0, beatEnabled.length);
+    beatSound = Array.isArray(p.sounds) ? p.sounds.slice(0, beatEnabled.length) : [];
+    while (beatSound.length < beatEnabled.length) beatSound.push(null);
+    refreshSoundSelects();
 
     if (beatEnabled.length > 0 && !beatEnabled.some(Boolean)) beatEnabled[0] = true;
 
@@ -2415,6 +2554,8 @@
   $("libChar").addEventListener("change", () => { libCharTouched = true; renderFrameLibrary(); });
   $("libFilter").addEventListener("input", renderFrameLibrary);
   $("libOpp").addEventListener("change", onOpponentChange);
+  $("soundFiles").addEventListener("change", (e) => { addSoundFiles([...e.target.files]); e.target.value = ""; });
+  $("clearSounds").onclick = clearSounds;
 
   // ---------------------------
   // Init
@@ -2430,6 +2571,7 @@
   populateCharSelect();
   renderFrameLibrary();
   loadFrameData();
+  loadStoredSounds();
 
   buildGrid();
   setShareStatus("");
