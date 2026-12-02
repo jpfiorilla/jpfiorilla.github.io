@@ -780,10 +780,13 @@
             <label style="flex:1 1 180px;">Filter moves
               <input id="libFilter" type="text" placeholder="e.g. air, smash, grab">
             </label>
+            <label>Opponent (throw timing)
+              <select id="libOpp"></select>
+            </label>
           </div>
 
           <div class="statusLine">Click multiple cues to build polyrhythms. Start frame shifts (wraps) the selected timing(s).</div>
-          <div class="statusLine">Hit = first active frame. IASA / End = first frame you can act (FightCore's IASA, else total + 1). Landing cues count from the landing frame (frame 1) to the first actionable frame.</div>
+          <div class="statusLine">Hit = first active frame. IASA / End = first frame you can act (FightCore's IASA, else total + 1). Landing cues count from the landing frame (frame 1) to the first actionable frame. Weight-dependent throws (verified for Marth's throws) scale with the opponent: frame at weight 100 x opponent multiplier, rounded up. Other characters' throws show weight-100 timings.</div>
 
           <div id="frameLibrary"></div>
           <div class="statusLine" id="libSource" style="opacity:.7;"></div>
@@ -2028,9 +2031,28 @@
     return ACTIONS.get(id) || null;
   }
 
+  function opponentMult() {
+    const name = $("libOpp").value;
+    const w = FC_DATA && FC_DATA.weights ? FC_DATA.weights[name] : null;
+    return Number.isFinite(w) ? w : 1;
+  }
+
+  // Weight-dependent throws: base frame (at weight 100) x opponent multiplier, rounded up.
+  function scaleFrame(f, mult) { return Math.ceil(f * mult - 1e-9); }
+
   function cuesForMove(charName, m) {
-    const base = `fc|${charName}|${m.k}`;
     const out = [];
+    if (m.w && m.r && m.t) {
+      const mult = opponentMult();
+      const opp = $("libOpp").value || "Mario";
+      const base = `fc|${charName}|${m.k}|wd|${opp}`;
+      const rel = scaleFrame(m.r, mult), act = scaleFrame(m.t + 1, mult);
+      out.push({ id: `${base}|rel`, label: `Release F${rel}`, frames: [rel] });
+      out.push({ id: `${base}|act`, label: `Act F${act}`, frames: [act] });
+      for (const a of out) ACTIONS.set(a.id, a);
+      return out;
+    }
+    const base = `fc|${charName}|${m.k}`;
     const hits = Array.isArray(m.h) ? m.h : [];
     hits.forEach(([s]) => out.push({ id: `${base}|hit${s}`, label: `Hit F${s}`, frames: [s] }));
     if (hits.length) {
@@ -2103,6 +2125,25 @@
       sel.appendChild(o);
     }
     sel.value = names.includes(prev) ? prev : (names.includes("Marth") ? "Marth" : STARTER_GROUP);
+
+    const opp = $("libOpp");
+    const prevOpp = opp.value || "Fox";
+    opp.innerHTML = "";
+    const weights = (FC_DATA && FC_DATA.weights) || { Mario: 1 };
+    for (const n of Object.keys(weights).sort((a, b) => a.localeCompare(b))) {
+      const o = document.createElement("option");
+      o.value = n; o.textContent = `${n} (${weights[n].toFixed(2)})`;
+      opp.appendChild(o);
+    }
+    opp.value = weights[prevOpp] ? prevOpp : "Mario";
+  }
+
+  function onOpponentChange() {
+    // Throw cues are opponent-specific: drop active ones for the old opponent.
+    for (const id of [...activeFrameActions]) if (id.includes("|wd|")) activeFrameActions.delete(id);
+    setActionsStatus();
+    recomputePatternFromActiveActions();
+    renderFrameLibrary();
   }
 
   function recomputePatternFromActiveActions() {
@@ -2193,7 +2234,9 @@
       if (!match(m.n) && !match(m.k)) continue;
       const cues = cuesForMove(c.name, m);
       if (!cues.length) continue;
-      const total = m.t ? ` · ${m.t} frames total` : "";
+      const total = (m.w && m.t)
+        ? ` · weight-dependent, vs ${$("libOpp").value || "Mario"}`
+        : (m.t ? ` · ${m.t} frames total` : "");
       addMoveRow(host, m.n + total, cues);
       shown++;
     }
@@ -2371,6 +2414,7 @@
   $("cueText").addEventListener("keydown", (e) => { if (e.key === "Enter") applyCuesFromText(); });
   $("libChar").addEventListener("change", () => { libCharTouched = true; renderFrameLibrary(); });
   $("libFilter").addEventListener("input", renderFrameLibrary);
+  $("libOpp").addEventListener("change", onOpponentChange);
 
   // ---------------------------
   // Init
