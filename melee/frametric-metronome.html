@@ -562,24 +562,36 @@
           <div class="row">
             <label>
               <div class="labelTop">
-                <span>BPM</span>
-                <button class="infoBtn" type="button" data-info="bpm" aria-label="BPM info">?</button>
+                <span>Frame rate (fps)</span>
+                <button class="infoBtn" type="button" data-info="bpm" aria-label="Frame rate info">?</button>
               </div>
-              <input id="bpm" type="number" value="3600">
+              <input id="fps" type="number" step="0.01" value="60">
+              <input id="bpm" type="hidden" value="3600">
             </label>
 
             <label>
               <div class="labelTop">
-                <span>Beats</span>
-                <button class="infoBtn" type="button" data-info="beats" aria-label="Beats info">?</button>
+                <span>Loop length (frames)</span>
+                <button class="infoBtn" type="button" data-info="beats" aria-label="Loop length info">?</button>
               </div>
               <input id="beatsPerBar" type="number" value="60">
             </label>
 
-            <button class="btn primary" id="applyGrid">Apply Beat Count</button>
+            <button class="btn primary" id="applyGrid">Apply Loop Length</button>
           </div>
 
-          <div class="statusLine">Tip: Beat 1 starts enabled by default.</div>
+          <div class="row">
+            <label style="flex:1 1 220px;">
+              <div class="labelTop">
+                <span>Cues (frames)</span>
+                <button class="infoBtn" type="button" data-info="cues" aria-label="Cues info">?</button>
+              </div>
+              <input id="cueText" type="text" placeholder="e.g. 1, 5, 12-14">
+            </label>
+            <button class="btn primary" id="applyCues">Set Cues</button>
+          </div>
+
+          <div class="statusLine" id="cueStatus">Each cell is one frame. Frame 1 starts enabled by default.</div>
         </details>
 
         <details class="card collapsible">
@@ -761,11 +773,20 @@
             <span class="subpill"><span class="dot" id="actionsDot"></span><span id="actionsLabel">0 active</span></span>
           </div>
 
-          <div class="statusLine">
-            Click multiple actions to build polyrhythms. Start frame shifts (wraps) the selected action timing(s).
+          <div class="row">
+            <label>Character
+              <select id="libChar"></select>
+            </label>
+            <label style="flex:1 1 180px;">Filter moves
+              <input id="libFilter" type="text" placeholder="e.g. air, smash, grab">
+            </label>
           </div>
 
+          <div class="statusLine">Click multiple cues to build polyrhythms. Start frame shifts (wraps) the selected timing(s).</div>
+          <div class="statusLine">Hit = first active frame. IASA / End = first frame you can act (FightCore's IASA, else total + 1). Landing cues count from the landing frame (frame 1) to the first actionable frame.</div>
+
           <div id="frameLibrary"></div>
+          <div class="statusLine" id="libSource" style="opacity:.7;"></div>
         </details>
 
         <div class="card">
@@ -799,19 +820,23 @@
   // ---------------------------
   const INFO_TEXT = {
     bpm: {
-      title: "Why is BPM 3600 by default?",
+      title: "Frame rate",
       body:
-        "Melee runs at 60 frames per second.\n\n" +
-        "3600 BPM = 60 beats per second (because 3600 / 60 = 60).\n" +
-        "So each beat lines up with 1 frame.\n\n" +
-        "That makes the grid a frame timeline: Beat 1 = Frame 1, Beat 18 = Frame 18, etc."
+        "Melee runs at 60 frames per second, so each cell in the grid is one frame (about 16.67 ms).\n\n" +
+        "Change this only to slow a pattern down for learning (e.g. 30 fps plays every cue at half speed, keeping the same frame spacing)."
     },
     beats: {
-      title: "Why are Beats 60 by default?",
+      title: "Loop length",
       body:
-        "60 beats = 60 frames.\n\n" +
-        "Since the default BPM makes 1 beat = 1 frame, a 60-beat bar represents exactly 1 second of game time.\n\n" +
-        "It’s a convenient “frame window” for most drills (fastfall timing, IASA, jumpsquat, etc.)."
+        "How many frames the pattern lasts before it repeats.\n\n" +
+        "60 frames = 1 second of game time. Make the loop longer than the latest cue you need."
+    },
+    cues: {
+      title: "Cues",
+      body:
+        "Type the frames that should click, separated by commas. Ranges work too: \"1, 5, 12-14\".\n\n" +
+        "Frame 1 is the first frame of the loop. Cues past the loop length are ignored, so lengthen the loop first if needed.\n\n" +
+        "Setting cues replaces the current pattern (per-frame pitch overrides and colors are kept)."
     },
     clickms: {
       title: "Why is Click ms 16.66 by default?",
@@ -1218,6 +1243,16 @@
   function setRunningUI(running){
     $("runDot").classList.toggle("on", running);
     $("runLabel").textContent = running ? "Running" : "Stopped";
+  }
+
+  function syncBpmFromFps() {
+    const fps = parseFloat($("fps").value);
+    if (Number.isFinite(fps) && fps > 0) $("bpm").value = String(fps * 60);
+  }
+
+  function syncFpsFromBpm() {
+    const bpm = parseFloat($("bpm").value);
+    if (Number.isFinite(bpm) && bpm > 0) $("fps").value = String(Math.round((bpm / 60) * 100) / 100);
   }
 
   function secondsPerBeat() {
@@ -1753,6 +1788,7 @@
 
   function applyPresetToUI(p) {
     $("bpm").value = p.bpm;
+    syncFpsFromBpm();
     $("beatsPerBar").value = p.beats;
     $("freqDown").value = p.freqDown;
     $("freqBeat").value = p.freqBeat;
@@ -1979,13 +2015,94 @@
     if (beatEnabled.length > 0) beatEnabled[0] = true;
   }
 
+  // Every clickable cue, keyed by id: { label, frames }
+  const ACTIONS = new Map();
+  const STARTER_GROUP = "Starter (original)";
+  for (const charName of Object.keys(FRAME_LIBRARY)) {
+    for (const action of FRAME_LIBRARY[charName]) ACTIONS.set(action.id, action);
+  }
+
+  let FC_DATA = null; // loaded from frametric-data.json (FightCore)
+
   function findActionById(id) {
-    for (const charName of Object.keys(FRAME_LIBRARY)) {
-      for (const action of FRAME_LIBRARY[charName]) {
-        if (action.id === id) return action;
-      }
+    return ACTIONS.get(id) || null;
+  }
+
+  function cuesForMove(charName, m) {
+    const base = `fc|${charName}|${m.k}`;
+    const out = [];
+    const hits = Array.isArray(m.h) ? m.h : [];
+    hits.forEach(([s]) => out.push({ id: `${base}|hit${s}`, label: `Hit F${s}`, frames: [s] }));
+    if (hits.length) {
+      const lastActive = Math.max(...hits.map(h => h[1]));
+      const lastStart = Math.max(...hits.map(h => h[0]));
+      if (lastActive > lastStart) out.push({ id: `${base}|end${lastActive}`, label: `Last active F${lastActive}`, frames: [lastActive] });
     }
-    return null;
+    const act = m.i ? m.i : (m.t ? m.t + 1 : null);
+    if (act) out.push({ id: `${base}|act${act}`, label: m.i ? `IASA F${act}` : `Act F${act} (end)`, frames: [act] });
+    if (m.c) out.push({ id: `${base}|lc`, label: `Land → act F${m.c + 1} (L-cancel)`, frames: [1, m.c + 1] });
+    if (m.l) out.push({ id: `${base}|land`, label: `Land → act F${m.l + 1} (no L-cancel)`, frames: [1, m.l + 1] });
+    for (const a of out) ACTIONS.set(a.id, a);
+    return out;
+  }
+
+  function parseCueText(text) {
+    const frames = new Set();
+    for (const part of String(text || "").split(/[\s,]+/)) {
+      if (!part) continue;
+      const m = part.match(/^(\d+)(?:-(\d+))?$/);
+      if (!m) return { error: `Couldn't read "${part}". Use numbers and ranges like 1, 5, 12-14.` };
+      const a = parseInt(m[1], 10), b = m[2] ? parseInt(m[2], 10) : a;
+      for (let f = Math.min(a, b); f <= Math.max(a, b); f++) if (f >= 1) frames.add(f);
+    }
+    return { frames: [...frames].sort((x, y) => x - y) };
+  }
+
+  function applyCuesFromText() {
+    const parsed = parseCueText($("cueText").value);
+    const status = $("cueStatus");
+    if (parsed.error) { status.textContent = parsed.error; return; }
+    const beats = beatEnabled.length;
+    const inLoop = parsed.frames.filter(f => f <= beats);
+    const dropped = parsed.frames.length - inLoop.length;
+    beatEnabled.fill(false);
+    for (const f of inLoop) beatEnabled[f - 1] = true;
+    activeFrameActions.clear();
+    setActionsStatus();
+    renderFrameLibrary();
+    closeAllEditors();
+    syncGridUIFromState();
+    status.textContent = inLoop.length
+      ? `Cues on ${inLoop.map(f => "F" + f).join(", ")}.` + (dropped ? ` ${dropped} past the ${beats}-frame loop ignored.` : "")
+      : `No cues inside the ${beats}-frame loop.`;
+  }
+
+  async function loadFrameData() {
+    try {
+      const res = await fetch("frametric-data.json", { cache: "no-cache" });
+      if (!res.ok) throw new Error(res.status);
+      FC_DATA = await res.json();
+      $("libSource").textContent = "Data: " + (FC_DATA.source || "FightCore");
+    } catch {
+      FC_DATA = null;
+      $("libSource").textContent = "Couldn't load the frame data file (frametric-data.json), so only the starter cues are available.";
+    }
+    populateCharSelect();
+    renderFrameLibrary();
+  }
+
+  let libCharTouched = false;
+  function populateCharSelect() {
+    const sel = $("libChar");
+    const prev = libCharTouched ? sel.value : "Marth";
+    sel.innerHTML = "";
+    const names = [STARTER_GROUP].concat(FC_DATA ? FC_DATA.chars.map(c => c.name) : []);
+    for (const n of names) {
+      const o = document.createElement("option");
+      o.value = n; o.textContent = n;
+      sel.appendChild(o);
+    }
+    sel.value = names.includes(prev) ? prev : (names.includes("Marth") ? "Marth" : STARTER_GROUP);
   }
 
   function recomputePatternFromActiveActions() {
@@ -2004,59 +2121,87 @@
     syncGridUIFromState();
   }
 
+  function makeChip(action) {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "chip";
+    chip.textContent = action.label;
+    chip.dataset.actionId = action.id;
+    chip.classList.toggle("active", activeFrameActions.has(action.id));
+    chip.onclick = () => {
+      const id = action.id;
+      if (getComposerMode() === "replace") {
+        activeFrameActions.clear();
+        activeFrameActions.add(id);
+      } else if (activeFrameActions.has(id)) activeFrameActions.delete(id);
+      else activeFrameActions.add(id);
+
+      for (const btn of $("frameLibrary").querySelectorAll(".chip")) {
+        btn.classList.toggle("active", activeFrameActions.has(btn.dataset.actionId));
+      }
+      setActionsStatus();
+      recomputePatternFromActiveActions();
+    };
+    return chip;
+  }
+
+  function addMoveRow(host, title, actions) {
+    if (!actions.length) return;
+    const row = document.createElement("div");
+    row.className = "card";
+    row.style.margin = "8px 0";
+    row.style.padding = "10px 12px";
+    const name = document.createElement("div");
+    name.className = "summaryTitle";
+    name.style.marginBottom = "6px";
+    name.textContent = title;
+    const chipRow = document.createElement("div");
+    chipRow.className = "chipRow";
+    for (const a of actions) chipRow.appendChild(makeChip(a));
+    row.appendChild(name);
+    row.appendChild(chipRow);
+    host.appendChild(row);
+  }
+
   function renderFrameLibrary() {
     const host = $("frameLibrary");
+    if (!host) return;
     host.innerHTML = "";
+    const charName = $("libChar").value || STARTER_GROUP;
+    const q = ($("libFilter").value || "").trim().toLowerCase();
+    const match = (s) => !q || s.toLowerCase().includes(q);
 
-    const chars = Object.keys(FRAME_LIBRARY).sort((a,b)=>a.localeCompare(b));
-    for (const charName of chars) {
-      const details = document.createElement("details");
-      details.className = "card collapsible";
-      details.open = false;
-
-      const summary = document.createElement("summary");
-      summary.className = "summaryRow";
-      summary.innerHTML = `<span class="summaryTitle">${charName}</span><span class="summaryHint">Tap to expand</span>`;
-      details.appendChild(summary);
-
-      const chipRow = document.createElement("div");
-      chipRow.className = "chipRow";
-
-      for (const action of FRAME_LIBRARY[charName]) {
-        const chip = document.createElement("button");
-        chip.type = "button";
-        chip.className = "chip";
-        chip.textContent = `${action.label} (F${action.frames.join(",")})`;
-        chip.dataset.actionId = action.id;
-
-        chip.onclick = () => {
-          const mode = getComposerMode();
-          const id = action.id;
-
-          if (mode === "replace") {
-            activeFrameActions.clear();
-            activeFrameActions.add(id);
-          } else {
-            if (activeFrameActions.has(id)) activeFrameActions.delete(id);
-            else activeFrameActions.add(id);
-          }
-
-          for (const btn of chipRow.querySelectorAll(".chip")) {
-            const bid = btn.dataset.actionId;
-            btn.classList.toggle("active", activeFrameActions.has(bid));
-          }
-
-          setActionsStatus();
-          recomputePatternFromActiveActions();
-          // No auto-swipe back to Grid.
-        };
-
-        chip.classList.toggle("active", activeFrameActions.has(action.id));
-        chipRow.appendChild(chip);
+    if (charName === STARTER_GROUP || !FC_DATA) {
+      for (const group of Object.keys(FRAME_LIBRARY)) {
+        const actions = FRAME_LIBRARY[group]
+          .filter(a => match(a.label))
+          .map(a => ({ id: a.id, label: `${a.label} (F${a.frames.join(",")})`, frames: a.frames }));
+        addMoveRow(host, `${group} (original starter cues)`, actions);
       }
+      return;
+    }
 
-      details.appendChild(chipRow);
-      host.appendChild(details);
+    const c = FC_DATA.chars.find(x => x.name === charName);
+    if (!c) return;
+    if (c.js && match("jumpsquat")) {
+      const a = { id: `fc|${c.name}|jumpsquat`, label: `Jump → airborne F${c.js + 1}`, frames: [1, c.js + 1] };
+      ACTIONS.set(a.id, a);
+      addMoveRow(host, `Jumpsquat (${c.js} frames)`, [a]);
+    }
+    let shown = 0;
+    for (const m of c.moves) {
+      if (!match(m.n) && !match(m.k)) continue;
+      const cues = cuesForMove(c.name, m);
+      if (!cues.length) continue;
+      const total = m.t ? ` · ${m.t} frames total` : "";
+      addMoveRow(host, m.n + total, cues);
+      shown++;
+    }
+    if (!shown) {
+      const empty = document.createElement("div");
+      empty.className = "statusLine";
+      empty.textContent = q ? `No ${c.name} moves match "${q}".` : `No frame data for ${c.name}.`;
+      host.appendChild(empty);
     }
   }
 
@@ -2221,6 +2366,12 @@
     if (activeFrameActions.size > 0) recomputePatternFromActiveActions();
   });
 
+  $("fps").addEventListener("input", syncBpmFromFps);
+  $("applyCues").onclick = applyCuesFromText;
+  $("cueText").addEventListener("keydown", (e) => { if (e.key === "Enter") applyCuesFromText(); });
+  $("libChar").addEventListener("change", () => { libCharTouched = true; renderFrameLibrary(); });
+  $("libFilter").addEventListener("input", renderFrameLibrary);
+
   // ---------------------------
   // Init
   // ---------------------------
@@ -2232,11 +2383,14 @@
 
   updateStartFrameEnabled();
   setActionsStatus();
+  populateCharSelect();
   renderFrameLibrary();
+  loadFrameData();
 
   buildGrid();
   setShareStatus("");
   tryLoadShareFromHash();
+  syncFpsFromBpm();
 
   updateStickyVisibility();
   setControlsFloating(false); // start pinned (non-floating)
