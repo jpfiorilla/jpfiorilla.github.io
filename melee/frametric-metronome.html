@@ -1,0 +1,2246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Frametric Metronome</title>
+
+<style>
+  :root{
+    --text:#f2f6ff;
+    --muted:#a9b6d3;
+
+    --border: rgba(255, 215, 100, .22);
+    --gold: #ffd764;
+
+    --accent:#7aa7ff;
+    --accent2:#39d98a;
+    --danger:#ff5a7a;
+
+    --shadow: 0 12px 34px rgba(0,0,0,.45);
+
+    /* GameCube-ish button colors */
+    --gc-gray:  #dddddd;
+    --gc-red:   #e52f2f;
+    --gc-yellow:#e1d021;
+    --gc-green: #21c925;
+  }
+
+  *{ box-sizing:border-box; }
+  body{
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial;
+    margin: 0;
+    color: var(--text);
+
+    background:
+      radial-gradient(1100px 600px at 15% -10%, rgba(122,167,255,.35), transparent 55%),
+      radial-gradient(1000px 700px at 110% 0%, rgba(180,110,255,.22), transparent 55%),
+      radial-gradient(900px 500px at 60% 120%, rgba(255,215,100,.16), transparent 60%),
+      linear-gradient(180deg, rgba(10,14,35,.95), rgba(7,11,22,1));
+  }
+
+  h2{ margin: 10px 0; font-size: 22px; letter-spacing: .2px; }
+  h3{ margin: 10px 0; font-size: 16px; color: var(--muted); font-weight: 700; }
+
+  .wrap{
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 12px 12px 18px 12px;
+  }
+
+  /* conditional spacer only when controls are floating */
+  .page1Pad{ padding-top: 0; }
+  .page1Pad.floatingPad{ padding-top: 92px; }
+
+  /* --- Pager --- */
+  .pager{
+    display:flex;
+    overflow-x:auto;
+    scroll-snap-type:x mandatory;
+    -webkit-overflow-scrolling: touch;
+    width: 100%;
+  }
+  .page{
+    flex: 0 0 100%;
+    scroll-snap-align: start;
+    min-height: 100vh;
+  }
+
+  /* Non-sticky top nav */
+  .topNav{
+    border-bottom: 1px solid rgba(255,215,100,.16);
+    background: linear-gradient(180deg, rgba(7,11,22,.92), rgba(7,11,22,.55));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+  .topNavInner{
+    max-width: 980px;
+    margin: 0 auto;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap: 10px;
+
+    /* push down below Android notch/status bar */
+    padding: calc(10px + env(safe-area-inset-top)) 12px 10px 12px;
+  }
+  .navBtns{
+    display:flex;
+    gap:10px;
+    align-items:center;
+    flex-wrap:wrap;
+  }
+
+  .card{
+    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 12px;
+    box-shadow: var(--shadow);
+    margin: 10px 0;
+  }
+
+  /* Controls bar: static by default */
+  .stickyBar{
+    position: static;
+    max-width: 980px;
+    margin: 10px auto;
+    border: 1px solid rgba(255,215,100,.18);
+    background: linear-gradient(180deg, rgba(7,11,22,.92), rgba(7,11,22,.65));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+
+  /* Floating mode (enabled on Start, disabled on Stop) */
+  .stickyBar.floating{
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: calc(74px + env(safe-area-inset-top)); /* under top nav + safe area */
+    z-index: 1000;
+    margin: 0 auto;
+  }
+  @media (min-width: 1004px){
+    .stickyBar.floating{
+      left: calc(50% - 490px);
+      right: calc(50% - 490px);
+    }
+  }
+
+  .stickyBar.hidden{ display:none; }
+
+  .row{
+    display:flex;
+    gap:10px;
+    flex-wrap:wrap;
+    align-items:flex-end;
+    margin: 8px 0;
+  }
+
+  label{
+    display:flex;
+    flex-direction:column;
+    gap:6px;
+    font-size:12px;
+    color: var(--muted);
+    min-width: 140px;
+    flex: 1 1 140px;
+  }
+
+  input[type="number"], input[type="text"], select, textarea{
+    width: 100%;
+    padding: 10px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(0,0,0,.18);
+    color: var(--text);
+    outline: none;
+  }
+  textarea{
+    min-height: 110px;
+    resize: vertical;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  input::placeholder{ color: rgba(242,246,255,.35); }
+  input:focus, select:focus, textarea:focus{
+    border-color: rgba(122,167,255,.65);
+    box-shadow: 0 0 0 3px rgba(122,167,255,.18);
+  }
+
+  .btn{
+    padding: 10px 12px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(255,255,255,.06);
+    color: var(--text);
+    font-weight: 750;
+    letter-spacing: .2px;
+    cursor: pointer;
+    transition: transform .06s ease, background .12s ease, border-color .12s ease;
+    user-select: none;
+  }
+  .btn:active{ transform: translateY(1px); }
+  .btn:hover{ background: rgba(255,255,255,.09); }
+
+  .btn.primary{
+    background: linear-gradient(180deg, rgba(255,215,100,.28), rgba(255,215,100,.12));
+    border-color: rgba(255,215,100,.50);
+  }
+  .btn.good{
+    background: linear-gradient(180deg, rgba(57,217,138,.30), rgba(57,217,138,.15));
+    border-color: rgba(57,217,138,.45);
+  }
+  .btn.danger{
+    background: linear-gradient(180deg, rgba(255,90,122,.28), rgba(255,90,122,.14));
+    border-color: rgba(255,90,122,.45);
+  }
+
+  .pill{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding: 8px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(255,255,255,.05);
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .dot{
+    width:8px; height:8px; border-radius:999px;
+    background: rgba(169,182,211,.6);
+  }
+  .dot.on{ background: var(--accent2); }
+  .dot.override{ background: var(--accent); }
+
+  details.collapsible > summary{
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 2px 2px 8px 2px;
+    border-bottom: 1px solid rgba(255,215,100,.18);
+  }
+  details.collapsible summary::-webkit-details-marker { display: none; }
+
+  .summaryTitle{
+    font-size: 16px;
+    font-weight: 850;
+    color: var(--gold);
+    letter-spacing: .3px;
+    text-shadow: 0 1px 0 rgba(0,0,0,.4);
+  }
+  .summaryHint{
+    font-size: 12px;
+    color: var(--muted);
+    opacity: .85;
+  }
+  .summaryRow::after{
+    content: "▸";
+    color: var(--gold);
+    font-weight: 900;
+    margin-left: 10px;
+    transform: translateY(1px);
+  }
+  details[open] .summaryRow::after{ content: "▾"; }
+  details.collapsible > .row{ margin-top: 10px; }
+
+  /* Info buttons */
+  .labelTop{
+    display:flex;
+    align-items:center;
+    gap:8px;
+  }
+  .infoBtn{
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,215,100,.22);
+    background: rgba(255,255,255,.06);
+    color: var(--gold);
+    font-weight: 950;
+    cursor:pointer;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    padding: 0;
+    line-height: 1;
+  }
+  .infoBtn:active{ transform: translateY(1px); }
+
+  /* Modal */
+  .modalOverlay{
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,.55);
+    display:none;
+    align-items:center;
+    justify-content:center;
+    padding: 18px;
+    z-index: 999;
+  }
+  .modalOverlay.open{ display:flex; }
+  .modal{
+    width: min(620px, 100%);
+    border-radius: 18px;
+    border: 1px solid rgba(255,215,100,.22);
+    background: linear-gradient(180deg, rgba(20,26,55,.96), rgba(7,11,22,.96));
+    box-shadow: 0 18px 50px rgba(0,0,0,.6);
+    padding: 14px;
+  }
+  .modalHeader{
+    display:flex;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .modalTitle{
+    font-size: 16px;
+    font-weight: 900;
+    color: var(--gold);
+    letter-spacing: .2px;
+  }
+  .modalBody{
+    color: var(--text);
+    opacity: .95;
+    font-size: 13px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+  }
+
+  .grid{
+    display:grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+  }
+
+  .cell{
+    border: 1px solid rgba(255,215,100,.18);
+    border-radius: 16px;
+    padding: 10px 8px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.25);
+    display:flex;
+    flex-direction:column;
+    gap: 10px;
+    align-items:center;
+    justify-content:space-between;
+    min-height: 104px;
+    transition: transform .12s ease, box-shadow .12s ease, border-color .12s ease, min-height .12s ease, background .12s ease;
+    cursor: pointer; /* for tap-to-toggle */
+  }
+
+  /* Default (no wash): match app card look */
+  .cell[data-color="none"]{
+    background: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02));
+  }
+  /* Full background wash by beat color */
+  .cell[data-color="gray"]{
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02)),
+      rgba(221,221,221,.10);
+  }
+  .cell[data-color="red"]{
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02)),
+      rgba(229,47,47,.14);
+    border-color: rgba(229,47,47,.28);
+  }
+  .cell[data-color="yellow"]{
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02)),
+      rgba(225,208,33,.14);
+    border-color: rgba(225,208,33,.28);
+  }
+  .cell[data-color="green"]{
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,.02)),
+      rgba(33,201,37,.14);
+    border-color: rgba(33,201,37,.28);
+  }
+
+  .cell.selected{
+    border-color: rgba(57,217,138,.55);
+    box-shadow: 0 0 0 3px rgba(57,217,138,.15), 0 10px 24px rgba(0,0,0,.30);
+  }
+
+  /* Editing expands the beat to span the full row */
+  .cell.editing{
+    min-height: 210px;
+    grid-column: 1 / -1;
+    align-items: stretch;
+    border-color: rgba(122,167,255,.60);
+    box-shadow: 0 0 0 3px rgba(122,167,255,.14), 0 12px 28px rgba(0,0,0,.35);
+    cursor: default;
+  }
+
+  .cell .labelText{
+    font-size: 13px;
+    font-weight: 850;
+    color: var(--text);
+    opacity: .95;
+  }
+
+  .cell input[type="checkbox"]{
+    width: 22px;
+    height: 22px;
+    accent-color: var(--accent2);
+    pointer-events: none; /* checkbox becomes indicator; tap toggles cell */
+  }
+
+  .editBtn{
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(255,255,255,.06);
+    color: var(--text);
+    font-weight: 900;
+    font-size: 12px;
+    cursor:pointer;
+  }
+
+  .hzPanel{
+    display:none;
+    width:100%;
+    gap:10px;
+    flex-direction:column;
+  }
+  .hzPanel.open{ display:flex; }
+  .cell.editing .hzPanel{ display:flex; }
+
+  .cell.editing .hzPanel{
+    max-width: 620px;
+    margin: 0 auto;
+  }
+
+  .hzInput{
+    width:100%;
+    padding: 10px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(0,0,0,.18);
+    color: var(--text);
+  }
+
+  .miniRow{
+    display:flex;
+    gap:8px;
+    width:100%;
+  }
+
+  .miniBtn{
+    flex:1;
+    padding: 12px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(255,255,255,.06);
+    color: var(--text);
+    font-weight: 900;
+    font-size: 13px;
+    cursor:pointer;
+  }
+
+  .statusLine{
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 6px;
+    min-height: 16px;
+    white-space: pre-wrap;
+  }
+
+  /* Color picker */
+  .colorPicker{
+    display:flex;
+    gap:8px;
+    width:100%;
+  }
+  .colorBtn{
+    flex:1;
+    padding: 12px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(255,255,255,.06);
+    color: var(--text);
+    font-weight: 900;
+    font-size: 12px;
+    cursor:pointer;
+  }
+  .colorBtn.active{
+    border-color: rgba(122,167,255,.75);
+    box-shadow: 0 0 0 3px rgba(122,167,255,.14);
+  }
+
+  /* Frame composer UI */
+  .chipRow{
+    display:flex;
+    flex-wrap:wrap;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .chip{
+    padding: 10px 12px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(255,255,255,.06);
+    cursor:pointer;
+    user-select:none;
+    font-weight: 850;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .chip.active{
+    border-color: rgba(122,167,255,.70);
+    box-shadow: 0 0 0 3px rgba(122,167,255,.14);
+    background: rgba(122,167,255,.14);
+  }
+  .subpill{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding: 7px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,215,100,.18);
+    background: rgba(255,255,255,.04);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  @media (min-width: 720px){
+    .wrap{ padding: 14px 12px 20px 12px; }
+    .grid{ grid-template-columns: repeat(12, minmax(0, 1fr)); }
+    .cell{ min-height: 110px; }
+    .cell.editing{ min-height: 220px; }
+  }
+</style>
+</head>
+
+<body>
+  <div class="topNav">
+    <div class="topNavInner">
+      <div class="navBtns">
+        <button class="btn" id="goLeft">◀ Grid</button>
+        <button class="btn" id="goRight">Builder ▶</button>
+      </div>
+      <span class="pill"><span class="dot" id="runDot"></span><span id="runLabel">Stopped</span></span>
+    </div>
+  </div>
+
+  <!-- Controls bar (static by default, floats when running, returns to static on stop) -->
+  <div class="card stickyBar" id="controlsBar">
+    <div class="row" style="justify-content:space-between; margin:0;">
+      <div class="row" style="margin:0;">
+        <button class="btn good" id="start">Start</button>
+        <button class="btn danger" id="stop">Stop</button>
+      </div>
+      <div class="row" style="margin:0;">
+        <button class="btn" id="selectAll">Select All</button>
+        <button class="btn" id="unselectAll">Unselect All</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="pager" id="pager">
+    <!-- PAGE 1 -->
+    <div class="page">
+      <div class="wrap page1Pad" id="page1Wrap">
+        <h2>Frametric</h2>
+
+        <details class="card collapsible">
+          <summary class="summaryRow">
+            <span class="summaryTitle">Timing</span>
+            <span class="summaryHint">Tap to expand</span>
+          </summary>
+
+          <div class="row">
+            <label>
+              <div class="labelTop">
+                <span>BPM</span>
+                <button class="infoBtn" type="button" data-info="bpm" aria-label="BPM info">?</button>
+              </div>
+              <input id="bpm" type="number" value="3600">
+            </label>
+
+            <label>
+              <div class="labelTop">
+                <span>Beats</span>
+                <button class="infoBtn" type="button" data-info="beats" aria-label="Beats info">?</button>
+              </div>
+              <input id="beatsPerBar" type="number" value="60">
+            </label>
+
+            <button class="btn primary" id="applyGrid">Apply Beat Count</button>
+          </div>
+
+          <div class="statusLine">Tip: Beat 1 starts enabled by default.</div>
+        </details>
+
+        <details class="card collapsible">
+          <summary class="summaryRow">
+            <span class="summaryTitle">Sound</span>
+            <span class="summaryHint">Tap to expand</span>
+          </summary>
+
+          <div class="row">
+            <label>Downbeat Hz
+              <input id="freqDown" type="number" value="1200">
+            </label>
+
+            <label>Beat Hz
+              <input id="freqBeat" type="number" value="900">
+            </label>
+
+            <label>
+              <div class="labelTop">
+                <span>Click ms</span>
+                <button class="infoBtn" type="button" data-info="clickms" aria-label="Click ms info">?</button>
+              </div>
+              <input id="clickMs" type="number" step="0.01" value="16.66">
+            </label>
+
+            <label>Volume
+              <input id="volume" type="number" step="0.05" value="0.6">
+            </label>
+
+            <label>Click style
+              <select id="clickStyle">
+                <option value="beep" selected>Beep</option>
+                <option value="pulse">Pulse</option>
+                <option value="tick">Tick</option>
+                <option value="wood">Woodblock</option>
+                <option value="clap">Clap</option>
+                <option value="8bit">8-bit</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="statusLine">All click styles are synthesized (offline).</div>
+        </details>
+
+        <div class="card">
+          <h3>Beat Grid</h3>
+
+          <div class="row" style="align-items:center;">
+            <label style="min-width:220px; flex: 0 0 220px;">
+              Tap-to-toggle beats
+              <select id="tapToggleMode">
+                <option value="on" selected>On (recommended)</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
+
+            <button class="btn" id="clearOverrides">Clear Overrides</button>
+            <button class="btn" id="clearColors">Clear Colors</button>
+          </div>
+
+          <div id="grid" class="grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAGE 2 -->
+    <div class="page">
+      <div class="wrap">
+        <h2>Builder</h2>
+
+        <details class="card collapsible" id="shareDetails">
+          <summary class="summaryRow">
+            <span class="summaryTitle">Banks, Presets, Share</span>
+            <span class="summaryHint">Tap to expand</span>
+          </summary>
+
+          <div class="row">
+            <label>Bank
+              <select id="bankList"></select>
+            </label>
+            <label>New bank
+              <input id="newBankName" type="text" placeholder="e.g. vs Fox">
+            </label>
+            <button class="btn primary" id="createBank">Create Bank</button>
+            <button class="btn danger" id="deleteBank">Delete Bank</button>
+          </div>
+
+          <div class="row">
+            <label>Preset name
+              <input id="presetName" placeholder="Preset name">
+            </label>
+            <button class="btn primary" id="savePreset">Save</button>
+
+            <button class="btn" id="duplicatePreset">Duplicate</button>
+
+            <label>Presets in bank
+              <select id="presetList"></select>
+            </label>
+
+            <button class="btn" id="loadPreset">Load</button>
+            <button class="btn danger" id="deletePreset">Delete</button>
+          </div>
+
+          <div class="row">
+            <label>Rename selected preset
+              <input id="renamePresetTo" type="text" placeholder="New name">
+            </label>
+            <button class="btn" id="renamePresetBtn">Rename</button>
+          </div>
+
+          <div class="row">
+            <label>Preset notes
+              <textarea id="presetNotes" placeholder="Notes (matchup context, cues, what you're drilling, etc.)"></textarea>
+            </label>
+          </div>
+
+          <div class="row">
+            <label>Import into bank
+              <select id="importTargetBank"></select>
+            </label>
+
+            <label>Import mode
+              <select id="importMode">
+                <option value="merge" selected>Merge</option>
+                <option value="replace">Replace</option>
+              </select>
+            </label>
+
+            <button class="btn primary" id="exportBtn">Export Preset JSON</button>
+            <button class="btn" id="copyBtn">Copy JSON</button>
+
+            <button class="btn primary" id="exportLinkBtn">Make Share Link</button>
+            <button class="btn" id="copyLinkBtn">Copy Link</button>
+
+            <button class="btn good" id="importBtn">Import Preset</button>
+          </div>
+
+          <div class="row">
+            <label>Share code (Preset JSON)
+              <textarea id="shareBox" placeholder="Select a preset, then export. Paste someone else's preset JSON here to import."></textarea>
+            </label>
+          </div>
+
+          <div class="row">
+            <label>Share link (Preset-only)
+              <textarea id="linkBox" placeholder="Tap “Make Share Link”, then share/copy this."></textarea>
+            </label>
+          </div>
+
+          <div class="statusLine" id="shareStatus"></div>
+        </details>
+
+        <details class="card collapsible" open>
+          <summary class="summaryRow">
+            <span class="summaryTitle">Frame Data Composer</span>
+            <span class="summaryHint">Tap to expand</span>
+          </summary>
+
+          <div class="row">
+            <label>Mode
+              <select id="composerMode">
+                <option value="add" selected>Add (polyrhythm)</option>
+                <option value="replace">Replace</option>
+              </select>
+            </label>
+
+            <label>Start
+              <select id="startMode">
+                <option value="frame1" selected>Start at Frame 1</option>
+                <option value="custom">Start at Custom Frame</option>
+              </select>
+            </label>
+
+            <label>Start frame
+              <input id="startFrame" type="number" value="1" min="1" max="999">
+            </label>
+
+            <button class="btn danger" id="clearActions">Clear Actions</button>
+            <span class="subpill"><span class="dot" id="actionsDot"></span><span id="actionsLabel">0 active</span></span>
+          </div>
+
+          <div class="statusLine">
+            Click multiple actions to build polyrhythms. Start frame shifts (wraps) the selected action timing(s).
+          </div>
+
+          <div id="frameLibrary"></div>
+        </details>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;">
+            <div class="row" style="margin:0;">
+              <button class="btn" id="jumpToGrid">◀ Jump to Grid</button>
+            </div>
+            <div class="statusLine" style="margin:0;">Swipe right/left between pages.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Info modal -->
+  <div class="modalOverlay" id="infoOverlay" role="dialog" aria-modal="true" aria-labelledby="infoTitle">
+    <div class="modal">
+      <div class="modalHeader">
+        <div class="modalTitle" id="infoTitle">Info</div>
+        <button class="btn" id="infoClose" type="button">Close</button>
+      </div>
+      <div class="modalBody" id="infoBody"></div>
+    </div>
+  </div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+
+  // ---------------------------
+  // Info text
+  // ---------------------------
+  const INFO_TEXT = {
+    bpm: {
+      title: "Why is BPM 3600 by default?",
+      body:
+        "Melee runs at 60 frames per second.\n\n" +
+        "3600 BPM = 60 beats per second (because 3600 / 60 = 60).\n" +
+        "So each beat lines up with 1 frame.\n\n" +
+        "That makes the grid a frame timeline: Beat 1 = Frame 1, Beat 18 = Frame 18, etc."
+    },
+    beats: {
+      title: "Why are Beats 60 by default?",
+      body:
+        "60 beats = 60 frames.\n\n" +
+        "Since the default BPM makes 1 beat = 1 frame, a 60-beat bar represents exactly 1 second of game time.\n\n" +
+        "It’s a convenient “frame window” for most drills (fastfall timing, IASA, jumpsquat, etc.)."
+    },
+    clickms: {
+      title: "Why is Click ms 16.66 by default?",
+      body:
+        "At 60 FPS, 1 frame is about 16.67 milliseconds.\n\n" +
+        "Setting Click ms ≈ 16.66 makes each click about one frame long—short and precise—so the sound stays readable at high BPM."
+    }
+  };
+
+  function openInfo(key){
+    const entry = INFO_TEXT[key];
+    if (!entry) return;
+    $("infoTitle").textContent = entry.title;
+    $("infoBody").textContent = entry.body;
+    $("infoOverlay").classList.add("open");
+  }
+  function closeInfo(){
+    $("infoOverlay").classList.remove("open");
+  }
+  $("infoClose").onclick = closeInfo;
+  $("infoOverlay").addEventListener("click", (e) => { if (e.target === $("infoOverlay")) closeInfo(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeInfo(); });
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest && e.target.closest(".infoBtn");
+    if (!btn) return;
+    openInfo(btn.getAttribute("data-info"));
+  });
+
+  // ---------------------------
+  // Tiny LZ-based link encoding (offline)
+  // ---------------------------
+  const LZ = (() => {
+    const keyStrUriSafe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-$";
+    const baseReverseDic = {};
+    function getBaseValue(alphabet, character) {
+      if (!baseReverseDic[alphabet]) {
+        baseReverseDic[alphabet] = {};
+        for (let i = 0; i < alphabet.length; i++) baseReverseDic[alphabet][alphabet.charAt(i)] = i;
+      }
+      return baseReverseDic[alphabet][character];
+    }
+    function compressToEncodedURIComponent(input) {
+      if (input == null) return "";
+      return _compress(input, 6, a => keyStrUriSafe.charAt(a));
+    }
+    function decompressFromEncodedURIComponent(input) {
+      if (input == null) return "";
+      if (input === "") return null;
+      input = input.replace(/ /g, "+");
+      return _decompress(input.length, 32, index => getBaseValue(keyStrUriSafe, input.charAt(index)));
+    }
+    function _compress(uncompressed, bitsPerChar, getCharFromInt) {
+      if (uncompressed == null) return "";
+      let i, value;
+      const dict = {};
+      const dictToCreate = {};
+      let c = "";
+      let wc = "";
+      let w = "";
+      let enlargeIn = 2;
+      let dictSize = 3;
+      let numBits = 2;
+      const data = [];
+      let data_val = 0;
+      let data_position = 0;
+
+      for (let ii = 0; ii < uncompressed.length; ii++) {
+        c = uncompressed.charAt(ii);
+        if (!Object.prototype.hasOwnProperty.call(dict, c)) {
+          dict[c] = dictSize++;
+          dictToCreate[c] = true;
+        }
+
+        wc = w + c;
+        if (Object.prototype.hasOwnProperty.call(dict, wc)) {
+          w = wc;
+        } else {
+          if (Object.prototype.hasOwnProperty.call(dictToCreate, w)) {
+            if (w.charCodeAt(0) < 256) {
+              for (i = 0; i < numBits; i++) {
+                data_val = (data_val << 1);
+                if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+                else data_position++;
+              }
+              value = w.charCodeAt(0);
+              for (i = 0; i < 8; i++) {
+                data_val = (data_val << 1) | (value & 1);
+                if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+                else data_position++;
+                value >>= 1;
+              }
+            } else {
+              value = 1;
+              for (i = 0; i < numBits; i++) {
+                data_val = (data_val << 1) | value;
+                if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+                else data_position++;
+                value = 0;
+              }
+              value = w.charCodeAt(0);
+              for (i = 0; i < 16; i++) {
+                data_val = (data_val << 1) | (value & 1);
+                if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+                else data_position++;
+                value >>= 1;
+              }
+            }
+            enlargeIn--;
+            if (enlargeIn == 0) { enlargeIn = Math.pow(2, numBits); numBits++; }
+            delete dictToCreate[w];
+          } else {
+            value = dict[w];
+            for (i = 0; i < numBits; i++) {
+              data_val = (data_val << 1) | (value & 1);
+              if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+              else data_position++;
+              value >>= 1;
+            }
+          }
+
+          enlargeIn--;
+          if (enlargeIn == 0) { enlargeIn = Math.pow(2, numBits); numBits++; }
+
+          dict[wc] = dictSize++;
+          w = String(c);
+        }
+      }
+
+      if (w !== "") {
+        if (Object.prototype.hasOwnProperty.call(dictToCreate, w)) {
+          if (w.charCodeAt(0) < 256) {
+            for (i = 0; i < numBits; i++) {
+              data_val = (data_val << 1);
+              if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+              else data_position++;
+            }
+            value = w.charCodeAt(0);
+            for (i = 0; i < 8; i++) {
+              data_val = (data_val << 1) | (value & 1);
+              if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+              else data_position++;
+              value >>= 1;
+            }
+          } else {
+            value = 1;
+            for (i = 0; i < numBits; i++) {
+              data_val = (data_val << 1) | value;
+              if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+              else data_position++;
+              value = 0;
+            }
+            value = w.charCodeAt(0);
+            for (i = 0; i < 16; i++) {
+              data_val = (data_val << 1) | (value & 1);
+              if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+              else data_position++;
+              value >>= 1;
+            }
+          }
+          enlargeIn--;
+          if (enlargeIn == 0) { enlargeIn = Math.pow(2, numBits); numBits++; }
+          delete dictToCreate[w];
+        } else {
+          value = dict[w];
+          for (i = 0; i < numBits; i++) {
+            data_val = (data_val << 1) | (value & 1);
+            if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+            else data_position++;
+            value >>= 1;
+          }
+        }
+        enlargeIn--;
+        if (enlargeIn == 0) { enlargeIn = Math.pow(2, numBits); numBits++; }
+      }
+
+      value = 2;
+      for (i = 0; i < numBits; i++) {
+        data_val = (data_val << 1) | (value & 1);
+        if (data_position == bitsPerChar - 1) { data_position = 0; data.push(getCharFromInt(data_val)); data_val = 0; }
+        else data_position++;
+        value >>= 1;
+      }
+
+      while (true) {
+        data_val = (data_val << 1);
+        if (data_position == bitsPerChar - 1) { data.push(getCharFromInt(data_val)); break; }
+        else data_position++;
+      }
+
+      return data.join("");
+    }
+    function _decompress(length, resetValue, getNextValue) {
+      const dictionary = [];
+      let next;
+      let enlargeIn = 4;
+      let dictSize = 4;
+      let numBits = 3;
+      let entry = "";
+      const result = [];
+      let i;
+      let w;
+      let bits, resb, maxpower, power;
+      let c;
+      const data = { val: getNextValue(0), position: resetValue, index: 1 };
+
+      for (i = 0; i < 3; i++) dictionary[i] = i;
+
+      bits = 0; maxpower = Math.pow(2, 2); power = 1;
+      while (power != maxpower) {
+        resb = data.val & data.position;
+        data.position >>= 1;
+        if (data.position == 0) { data.position = resetValue; data.val = getNextValue(data.index++); }
+        bits |= (resb > 0 ? 1 : 0) * power;
+        power <<= 1;
+      }
+
+      switch (next = bits) {
+        case 0:
+          bits = 0; maxpower = Math.pow(2, 8); power = 1;
+          while (power != maxpower) {
+            resb = data.val & data.position;
+            data.position >>= 1;
+            if (data.position == 0) { data.position = resetValue; data.val = getNextValue(data.index++); }
+            bits |= (resb > 0 ? 1 : 0) * power;
+            power <<= 1;
+          }
+          c = String.fromCharCode(bits);
+          break;
+        case 1:
+          bits = 0; maxpower = Math.pow(2, 16); power = 1;
+          while (power != maxpower) {
+            resb = data.val & data.position;
+            data.position >>= 1;
+            if (data.position == 0) { data.position = resetValue; data.val = getNextValue(data.index++); }
+            bits |= (resb > 0 ? 1 : 0) * power;
+            power <<= 1;
+          }
+          c = String.fromCharCode(bits);
+          break;
+        case 2: return "";
+      }
+
+      dictionary[3] = c;
+      w = c;
+      result.push(c);
+
+      while (true) {
+        if (data.index > length) return "";
+        bits = 0; maxpower = Math.pow(2, numBits); power = 1;
+        while (power != maxpower) {
+          resb = data.val & data.position;
+          data.position >>= 1;
+          if (data.position == 0) { data.position = resetValue; data.val = getNextValue(data.index++); }
+          bits |= (resb > 0 ? 1 : 0) * power;
+          power <<= 1;
+        }
+
+        switch (c = bits) {
+          case 0:
+            bits = 0; maxpower = Math.pow(2, 8); power = 1;
+            while (power != maxpower) {
+              resb = data.val & data.position;
+              data.position >>= 1;
+              if (data.position == 0) { data.position = resetValue; data.val = getNextValue(data.index++); }
+              bits |= (resb > 0 ? 1 : 0) * power;
+              power <<= 1;
+            }
+            dictionary[dictSize++] = String.fromCharCode(bits);
+            c = dictSize - 1;
+            enlargeIn--;
+            break;
+          case 1:
+            bits = 0; maxpower = Math.pow(2, 16); power = 1;
+            while (power != maxpower) {
+              resb = data.val & data.position;
+              data.position >>= 1;
+              if (data.position == 0) { data.position = resetValue; data.val = getNextValue(data.index++); }
+              bits |= (resb > 0 ? 1 : 0) * power;
+              power <<= 1;
+            }
+            dictionary[dictSize++] = String.fromCharCode(bits);
+            c = dictSize - 1;
+            enlargeIn--;
+            break;
+          case 2:
+            return result.join("");
+        }
+
+        if (enlargeIn == 0) { enlargeIn = Math.pow(2, numBits); numBits++; }
+
+        if (dictionary[c]) entry = dictionary[c];
+        else if (c === dictSize) entry = w + w.charAt(0);
+        else return null;
+
+        result.push(entry);
+        dictionary[dictSize++] = w + entry.charAt(0);
+        enlargeIn--;
+        w = entry;
+
+        if (enlargeIn == 0) { enlargeIn = Math.pow(2, numBits); numBits++; }
+      }
+    }
+    return { compressToEncodedURIComponent, decompressFromEncodedURIComponent };
+  })();
+
+  // ---------------------------
+  // Frame library (starter)
+  // ---------------------------
+  const FRAME_LIBRARY = {
+    "Marth": [
+      { id: "marth_fastfall", label: "Fastfall", frames: [18] },
+      { id: "marth_act_out_sh", label: "Act out of Shorthop", frames: [5] },
+      { id: "marth_dtilt_iasa", label: "D-Tilt IASA", frames: [20] },
+      { id: "marth_utilt_iasa", label: "U-Tilt IASA", frames: [32] },
+      { id: "marth_dash_attack_iasa", label: "Dash Attack IASA", frames: [40] },
+    ],
+  };
+
+  // ---------------------------
+  // Storage
+  // ---------------------------
+  const STATE_KEY = "frametric_state_v10_single_script_start_floats_stop_unfloats";
+
+  function defaultState() {
+    return {
+      selectedBank: "General Movement",
+      banks: { "General Movement": {} },
+      tapToggle: "on"
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STATE_KEY);
+      if (!raw) return defaultState();
+      const s = JSON.parse(raw);
+      if (!s || typeof s !== "object") return defaultState();
+      if (!s.banks || typeof s.banks !== "object") s.banks = { "General Movement": {} };
+      if (!s.selectedBank || !s.banks[s.selectedBank]) {
+        const first = Object.keys(s.banks)[0] || "General Movement";
+        s.selectedBank = first;
+        if (!s.banks[first]) s.banks[first] = {};
+      }
+      if (!s.tapToggle) s.tapToggle = "on";
+      return s;
+    } catch {
+      return defaultState();
+    }
+  }
+
+  function saveState(s) { localStorage.setItem(STATE_KEY, JSON.stringify(s)); }
+  let appState = loadState();
+
+  // ---------------------------
+  // Pager navigation
+  // ---------------------------
+  function scrollToPage(pageIndex) {
+    const pager = $("pager");
+    const width = pager.clientWidth || 1;
+    pager.scrollTo({ left: pageIndex * width, behavior: "smooth" });
+  }
+  $("goLeft").onclick = () => scrollToPage(0);
+  $("goRight").onclick = () => scrollToPage(1);
+  $("jumpToGrid").onclick = () => scrollToPage(0);
+
+  function currentPageIndex(){
+    const pager = $("pager");
+    const width = pager.clientWidth || 1;
+    return Math.round(pager.scrollLeft / width);
+  }
+  function updateStickyVisibility(){
+    const idx = currentPageIndex();
+    const bar = $("controlsBar");
+    if (!bar) return;
+    bar.classList.toggle("hidden", idx !== 0);
+  }
+  $("pager").addEventListener("scroll", () => window.requestAnimationFrame(updateStickyVisibility));
+  window.addEventListener("resize", updateStickyVisibility);
+
+  // ---------------------------
+  // Controls floating (Start floats / Stop un-floats)
+  // ---------------------------
+  function setControlsFloating(on){
+    const bar = $("controlsBar");
+    const wrap = $("page1Wrap");
+    if (bar) bar.classList.toggle("floating", !!on);
+    if (wrap) wrap.classList.toggle("floatingPad", !!on);
+  }
+
+  // ---------------------------
+  // Metronome engine
+  // ---------------------------
+  let audioCtx;
+  let timer = null;
+  let nextTime = 0;
+  let beatIndex = 0;
+  let isRunning = false;
+
+  let beatEnabled = [];
+  let beatOverrideHz = [];
+  let beatColor = [];
+  let cellRefs = [];
+
+  function setRunningUI(running){
+    $("runDot").classList.toggle("on", running);
+    $("runLabel").textContent = running ? "Running" : "Stopped";
+  }
+
+  function secondsPerBeat() {
+    const bpm = parseFloat($("bpm").value);
+    if (!Number.isFinite(bpm) || bpm <= 0) return 60 / 3600;
+    return 60 / bpm;
+  }
+
+  function defaultFreqForBeat(i) {
+    const down = parseFloat($("freqDown").value);
+    const beat = parseFloat($("freqBeat").value);
+    const safeDown = Number.isFinite(down) ? down : 1200;
+    const safeBeat = Number.isFinite(beat) ? beat : 900;
+    return (i === 0) ? safeDown : safeBeat;
+  }
+
+  function effectiveFreqForBeat(i) {
+    const o = beatOverrideHz[i];
+    return Number.isFinite(o) ? o : defaultFreqForBeat(i);
+  }
+
+  // --- Click instruments (offline) ---
+  function envGain(time, dur, vol) {
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(0.0001, time);
+    g.gain.exponentialRampToValueAtTime(vol, time + Math.min(0.004, dur * 0.4));
+    g.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+    return g;
+  }
+
+  function makeNoiseBuffer(durationSec) {
+    const length = Math.max(1, Math.floor(audioCtx.sampleRate * durationSec));
+    const buffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1);
+    return buffer;
+  }
+
+  function makeSoftClipCurve(amount) {
+    const n = 256;
+    const curve = new Float32Array(n);
+    const k = typeof amount === "number" ? amount : 50;
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / (n - 1) - 1;
+      curve[i] = (1 + k) * x / (1 + k * Math.abs(x));
+    }
+    return curve;
+  }
+
+  function playBeep(time, freq, dur, vol) {
+    const osc = audioCtx.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, time);
+    const g = envGain(time, dur, vol);
+    osc.connect(g);
+    g.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + dur + 0.01);
+  }
+
+  function playPulse(time, freq, dur, vol) {
+    const osc = audioCtx.createOscillator();
+    osc.type = "square";
+    osc.frequency.setValueAtTime(freq, time);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.72), time + Math.min(0.01, dur));
+    const g = envGain(time, dur, vol);
+    osc.connect(g);
+    g.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + dur + 0.01);
+  }
+
+  function playTick(time, dur, vol) {
+    const src = audioCtx.createBufferSource();
+    src.buffer = makeNoiseBuffer(dur);
+    const hp = audioCtx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.setValueAtTime(1800, time);
+    const g = envGain(time, dur, vol);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(audioCtx.destination);
+    src.start(time);
+    src.stop(time + dur + 0.01);
+  }
+
+  function playWoodblock(time, freq, dur, vol) {
+    const src = audioCtx.createBufferSource();
+    src.buffer = makeNoiseBuffer(dur);
+    const bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass";
+    const tone = Math.max(200, Math.min(1800, freq));
+    bp.frequency.setValueAtTime(tone, time);
+    bp.Q.setValueAtTime(8, time);
+    const g = envGain(time, Math.max(0.02, dur), vol);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(audioCtx.destination);
+    src.start(time);
+    src.stop(time + dur + 0.02);
+  }
+
+  function playClap(time, dur, vol) {
+    const burst = (t, scale) => {
+      const src = audioCtx.createBufferSource();
+      src.buffer = makeNoiseBuffer(Math.max(0.01, dur * 0.45));
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.setValueAtTime(900, t);
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol * scale, t + 0.002);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + Math.max(0.01, dur * 0.45));
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(audioCtx.destination);
+      src.start(t);
+      src.stop(t + dur + 0.03);
+    };
+    burst(time, 1.0);
+    burst(time + 0.012, 0.75);
+    burst(time + 0.024, 0.55);
+  }
+
+  function play8Bit(time, freq, dur, vol) {
+    const osc = audioCtx.createOscillator();
+    osc.type = "square";
+    const step = 25;
+    const q = Math.max(40, Math.round(freq / step) * step);
+    osc.frequency.setValueAtTime(q, time);
+    const shaper = audioCtx.createWaveShaper();
+    shaper.curve = makeSoftClipCurve(80);
+    const g = envGain(time, dur, vol * 0.9);
+    osc.connect(shaper);
+    shaper.connect(g);
+    g.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + dur + 0.01);
+  }
+
+  function playClickStyle(style, time, freqHz) {
+    const clickMs = parseFloat($("clickMs").value);
+    const volume  = parseFloat($("volume").value);
+    const dur = (Number.isFinite(clickMs) ? clickMs : 16.66) / 1000;
+    const vol = Number.isFinite(volume) ? Math.max(0.0001, Math.min(1, volume)) : 0.6;
+
+    switch (style) {
+      case "beep": return playBeep(time, freqHz, dur, vol);
+      case "pulse": return playPulse(time, freqHz, dur, vol);
+      case "tick": return playTick(time, dur, vol);
+      case "wood": return playWoodblock(time, freqHz, dur, vol);
+      case "clap": return playClap(time, dur, vol);
+      case "8bit": return play8Bit(time, freqHz, dur, vol);
+      default: return playBeep(time, freqHz, dur, vol);
+    }
+  }
+
+  function click(time, freqHz) {
+    const style = ($("clickStyle")?.value || "beep");
+    playClickStyle(style, time, freqHz);
+  }
+
+  function scheduler() {
+    if (!isRunning) return;
+
+    const spb = secondsPerBeat();
+    const ahead = Math.max(0.10, spb * 10);
+    while (nextTime < audioCtx.currentTime + ahead) {
+      if (beatEnabled[beatIndex]) click(nextTime, effectiveFreqForBeat(beatIndex));
+      nextTime += spb;
+      beatIndex = (beatIndex + 1) % beatEnabled.length;
+    }
+    timer = setTimeout(scheduler, 25);
+  }
+
+  async function start() {
+    if (isRunning) return;
+    if (!audioCtx) audioCtx = new AudioContext();
+    await audioCtx.resume();
+
+    if (!beatEnabled.length) buildGrid();
+
+    isRunning = true;
+    setRunningUI(true);
+
+    // Start ALWAYS floats
+    setControlsFloating(true);
+
+    nextTime = audioCtx.currentTime + 0.05;
+    beatIndex = 0;
+    scheduler();
+  }
+
+  function stop() {
+    isRunning = false;
+    setRunningUI(false);
+    if (timer) clearTimeout(timer);
+    timer = null;
+
+    // Stop ALWAYS un-floats
+    setControlsFloating(false);
+  }
+
+  // ---------------------------
+  // Grid building + syncing
+  // ---------------------------
+  function closeAllEditors() {
+    for (const r of cellRefs) {
+      if (!r) continue;
+      r.hzPanel.classList.remove("open");
+      r.cell.classList.remove("editing");
+    }
+  }
+
+  function syncGridUIFromState() {
+    for (let i = 0; i < cellRefs.length; i++) {
+      const r = cellRefs[i];
+      const enabled = !!beatEnabled[i];
+      r.cb.checked = enabled;
+      r.cell.classList.toggle("selected", enabled);
+      r.dot.classList.toggle("on", enabled);
+
+      const o = beatOverrideHz[i];
+      r.dot.classList.toggle("override", Number.isFinite(o));
+      r.hzInput.placeholder = `Default (${defaultFreqForBeat(i)} Hz)`;
+
+      const c = beatColor[i] || "none";
+      r.cell.dataset.color = c;
+
+      if (r.colorPicker) {
+        for (const b of r.colorPicker.querySelectorAll(".colorBtn")) {
+          b.classList.toggle("active", b.dataset.colorKey === c);
+        }
+      }
+    }
+  }
+
+  function toggleBeat(i) {
+    beatEnabled[i] = !beatEnabled[i];
+    const r = cellRefs[i];
+    if (!r) return;
+    r.cb.checked = beatEnabled[i];
+    r.cell.classList.toggle("selected", beatEnabled[i]);
+    r.dot.classList.toggle("on", beatEnabled[i]);
+  }
+
+  function buildCell(i) {
+    const cell = document.createElement("div");
+    cell.className = "cell";
+    cell.dataset.color = beatColor[i] || "none";
+
+    const labelWrap = document.createElement("div");
+    labelWrap.style.display = "flex";
+    labelWrap.style.alignItems = "center";
+    labelWrap.style.gap = "8px";
+
+    const dot = document.createElement("span");
+    dot.className = "dot";
+
+    const label = document.createElement("div");
+    label.className = "labelText";
+    label.textContent = String(i + 1);
+
+    labelWrap.appendChild(dot);
+    labelWrap.appendChild(label);
+
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!beatEnabled[i];
+
+    dot.classList.toggle("on", !!beatEnabled[i]);
+    cell.classList.toggle("selected", !!beatEnabled[i]);
+
+    cell.addEventListener("click", (e) => {
+      if ($("tapToggleMode").value !== "on") return;
+      if (e.target.closest("button") || e.target.closest("input")) return;
+      if (cell.classList.contains("editing")) return;
+      toggleBeat(i);
+    });
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "editBtn";
+    editBtn.textContent = "Edit";
+
+    const hzPanel = document.createElement("div");
+    hzPanel.className = "hzPanel";
+
+    const hzInput = document.createElement("input");
+    hzInput.className = "hzInput";
+    hzInput.type = "number";
+    hzInput.min = "20";
+    hzInput.max = "5000";
+    hzInput.step = "1";
+    hzInput.placeholder = `Default (${defaultFreqForBeat(i)} Hz)`;
+
+    function applyFromInput() {
+      const raw = (hzInput.value || "").trim();
+      if (raw === "") beatOverrideHz[i] = null;
+      else {
+        const v = parseFloat(raw);
+        beatOverrideHz[i] = Number.isFinite(v) ? v : null;
+      }
+      dot.classList.toggle("override", Number.isFinite(beatOverrideHz[i]));
+      hzInput.placeholder = `Default (${defaultFreqForBeat(i)} Hz)`;
+    }
+    hzInput.onchange = applyFromInput;
+    hzInput.onblur = applyFromInput;
+
+    const colorPicker = document.createElement("div");
+    colorPicker.className = "colorPicker";
+    const COLORS = [
+      { key: "none",   label: "Default" },
+      { key: "gray",   label: "Gray" },
+      { key: "red",    label: "Red" },
+      { key: "yellow", label: "Yellow" },
+      { key: "green",  label: "Green" },
+    ];
+
+    function setBeatColor(key){
+      beatColor[i] = key;
+      cell.dataset.color = key;
+      for (const b of colorPicker.querySelectorAll(".colorBtn")) {
+        b.classList.toggle("active", b.dataset.colorKey === key);
+      }
+    }
+
+    for (const c of COLORS) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "colorBtn";
+      b.textContent = c.label;
+      b.dataset.colorKey = c.key;
+      b.onclick = (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setBeatColor(c.key);
+      };
+      colorPicker.appendChild(b);
+    }
+    setBeatColor(beatColor[i] || "none");
+
+    const miniRow = document.createElement("div");
+    miniRow.className = "miniRow";
+
+    const resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.className = "miniBtn";
+    resetBtn.textContent = "Reset Hz";
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "miniBtn";
+    closeBtn.textContent = "Close";
+
+    miniRow.appendChild(resetBtn);
+    miniRow.appendChild(closeBtn);
+
+    editBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const isCurrentlyOpen = cell.classList.contains("editing");
+      if (!isCurrentlyOpen) closeAllEditors();
+
+      const willOpen = !isCurrentlyOpen;
+      cell.classList.toggle("editing", willOpen);
+      hzPanel.classList.toggle("open", willOpen);
+
+      if (willOpen) {
+        setTimeout(() => hzInput.focus(), 50);
+        setTimeout(() => cell.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+      }
+    };
+
+    resetBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      beatOverrideHz[i] = null;
+      hzInput.value = "";
+      dot.classList.remove("override");
+      hzInput.placeholder = `Default (${defaultFreqForBeat(i)} Hz)`;
+    };
+
+    closeBtn.onclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      hzPanel.classList.remove("open");
+      cell.classList.remove("editing");
+    };
+
+    hzPanel.appendChild(hzInput);
+    hzPanel.appendChild(colorPicker);
+    hzPanel.appendChild(miniRow);
+
+    cell.appendChild(labelWrap);
+    cell.appendChild(cb);
+    cell.appendChild(editBtn);
+    cell.appendChild(hzPanel);
+
+    return { cell, cb, dot, hzInput, hzPanel, colorPicker };
+  }
+
+  let phTimer = null;
+  function refreshDefaultPlaceholders() {
+    if (phTimer) clearTimeout(phTimer);
+    phTimer = setTimeout(() => {
+      for (let i = 0; i < cellRefs.length; i++) {
+        cellRefs[i].hzInput.placeholder = `Default (${defaultFreqForBeat(i)} Hz)`;
+      }
+      phTimer = null;
+    }, 50);
+  }
+
+  const activeFrameActions = new Set();
+
+  function buildGrid() {
+    const beats = parseInt($("beatsPerBar").value, 10);
+    const safeBeats = Number.isFinite(beats) && beats > 0 ? beats : 60;
+
+    beatEnabled = new Array(safeBeats).fill(false);
+    beatOverrideHz = new Array(safeBeats).fill(null);
+    beatColor = new Array(safeBeats).fill("none");
+
+    if (safeBeats > 0) beatEnabled[0] = true;
+
+    cellRefs = new Array(safeBeats);
+
+    const grid = $("grid");
+    grid.innerHTML = "";
+    const frag = document.createDocumentFragment();
+
+    for (let i = 0; i < safeBeats; i++) {
+      const ref = buildCell(i);
+      cellRefs[i] = ref;
+      frag.appendChild(ref.cell);
+    }
+    grid.appendChild(frag);
+
+    refreshDefaultPlaceholders();
+    closeAllEditors();
+
+    if (activeFrameActions.size > 0) recomputePatternFromActiveActions();
+  }
+
+  function setAll(val) {
+    beatEnabled.fill(val);
+    closeAllEditors();
+    syncGridUIFromState();
+  }
+
+  function clearOverrides() {
+    beatOverrideHz.fill(null);
+    syncGridUIFromState();
+  }
+
+  function clearColors() {
+    beatColor.fill("none");
+    syncGridUIFromState();
+  }
+
+  // ---------------------------
+  // Banks/presets/share
+  // ---------------------------
+  function getSelectedBankName() { return $("bankList").value || appState.selectedBank; }
+
+  function refreshBankList() {
+    const bankList = $("bankList");
+    bankList.innerHTML = "";
+    const names = Object.keys(appState.banks).sort((a,b)=>a.localeCompare(b));
+    for (const name of names) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      bankList.appendChild(opt);
+    }
+    bankList.value = appState.selectedBank;
+  }
+
+  function refreshPresetList() {
+    const bank = getSelectedBankName();
+    const presetList = $("presetList");
+    presetList.innerHTML = "";
+    const presets = appState.banks[bank] || {};
+    const names = Object.keys(presets).sort((a,b)=>a.localeCompare(b));
+    for (const name of names) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      presetList.appendChild(opt);
+    }
+  }
+
+  function refreshImportTargetBankList() {
+    const list = $("importTargetBank");
+    list.innerHTML = "";
+    const names = Object.keys(appState.banks).sort((a,b)=>a.localeCompare(b));
+    for (const name of names) {
+      const opt = document.createElement("option");
+      opt.value = name;
+      opt.textContent = name;
+      list.appendChild(opt);
+    }
+    list.value = getSelectedBankName();
+  }
+
+  function capturePreset() {
+    return {
+      bpm: $("bpm").value,
+      beats: $("beatsPerBar").value,
+      freqDown: $("freqDown").value,
+      freqBeat: $("freqBeat").value,
+      clickMs: $("clickMs").value,
+      volume: $("volume").value,
+      clickStyle: $("clickStyle")?.value || "beep",
+      enabled: beatEnabled,
+      overrides: beatOverrideHz,
+      colors: beatColor,
+      notes: ($("presetNotes").value || "").trim()
+    };
+  }
+
+  function isValidPresetObject(p) {
+    return p && typeof p === "object"
+      && "bpm" in p && "beats" in p
+      && "freqDown" in p && "freqBeat" in p
+      && "clickMs" in p && "volume" in p
+      && Array.isArray(p.enabled) && Array.isArray(p.overrides)
+      && (p.colors === undefined || Array.isArray(p.colors))
+      && (p.notes === undefined || typeof p.notes === "string")
+      && (p.clickStyle === undefined || typeof p.clickStyle === "string");
+  }
+
+  function applyPresetToUI(p) {
+    $("bpm").value = p.bpm;
+    $("beatsPerBar").value = p.beats;
+    $("freqDown").value = p.freqDown;
+    $("freqBeat").value = p.freqBeat;
+    $("clickMs").value = p.clickMs;
+    $("volume").value = p.volume;
+
+    $("clickStyle").value = (p.clickStyle || "beep");
+    $("presetNotes").value = (p.notes || "");
+
+    buildGrid();
+
+    beatEnabled = Array.isArray(p.enabled) ? p.enabled.slice() : beatEnabled;
+    beatOverrideHz = Array.isArray(p.overrides) ? p.overrides.slice() : beatOverrideHz;
+
+    beatColor = Array.isArray(p.colors) ? p.colors.slice() : new Array(beatEnabled.length).fill("none");
+    if (beatColor.length < beatEnabled.length) {
+      beatColor = beatColor.concat(new Array(beatEnabled.length - beatColor.length).fill("none"));
+    }
+    beatColor = beatColor.slice(0, beatEnabled.length);
+
+    if (beatEnabled.length > 0 && !beatEnabled.some(Boolean)) beatEnabled[0] = true;
+
+    closeAllEditors();
+    syncGridUIFromState();
+    refreshDefaultPlaceholders();
+  }
+
+  function autosaveSelectedPresetIfAny() {
+    const bank = getSelectedBankName();
+    const presetName = $("presetList").value;
+    if (!presetName) return null;
+
+    if (!appState.banks[bank]) appState.banks[bank] = {};
+    const current = capturePreset();
+    appState.banks[bank][presetName] = current;
+    saveState(appState);
+    return { bank, presetName, preset: current };
+  }
+
+  // ---------------------------
+  // PRESET-ONLY SHARE
+  // ---------------------------
+  function makeExportSelectedPreset() {
+    const bankName = getSelectedBankName();
+    const presetName = $("presetList").value;
+    if (!presetName) return null;
+
+    const saved = autosaveSelectedPresetIfAny();
+    if (!saved) return null;
+
+    return {
+      type: "frametric_export",
+      version: 7,
+      scope: "preset",
+      createdAt: new Date().toISOString(),
+      data: {
+        presetName: saved.presetName,
+        preset: saved.preset,
+        suggestedBank: bankName
+      }
+    };
+  }
+
+  function normalizeImportedExport(obj) {
+    if (!obj || typeof obj !== "object") return { ok:false, reason:"Not an object." };
+    if (obj.type !== "frametric_export") return { ok:false, reason:"Not a Frametric export." };
+    if (obj.scope !== "preset") return { ok:false, reason:"This export isn't a single preset." };
+    if (![2,3,4,5,6,7].includes(obj.version)) return { ok:false, reason:"Unsupported export version." };
+
+    const d = obj.data;
+    if (!d || typeof d !== "object") return { ok:false, reason:"Missing data." };
+
+    const presetName = (d.presetName || "").trim();
+    const preset = d.preset;
+    if (!presetName) return { ok:false, reason:"Missing presetName." };
+    if (!isValidPresetObject(preset)) return { ok:false, reason:"Preset data is invalid." };
+
+    return { ok:true, presetName, preset };
+  }
+
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    return false;
+  }
+
+  function setShareStatus(msg) { $("shareStatus").textContent = msg || ""; }
+
+  function doExportJSON() {
+    const payload = makeExportSelectedPreset();
+    if (!payload) { setShareStatus("Select a preset to export first."); return; }
+    const text = JSON.stringify(payload, null, 2);
+    $("shareBox").value = text;
+    setShareStatus(`Exported preset "${payload.data.presetName}" as JSON.\n(Export auto-saves current Timing/Sound/Notes.)`);
+  }
+
+  async function doCopyJSON() {
+    const text = $("shareBox").value.trim();
+    if (!text) { setShareStatus("Nothing to copy yet. Export preset JSON first."); return; }
+    try {
+      const ok = await copyToClipboard(text);
+      setShareStatus(ok ? "Copied JSON ✅" : "Clipboard not available—long-press and copy JSON manually.");
+    } catch {
+      setShareStatus("Clipboard not available—long-press and copy JSON manually.");
+    }
+  }
+
+  function buildShareLinkFromExport(payload) {
+    const json = JSON.stringify(payload);
+    const packed = LZ.compressToEncodedURIComponent(json);
+    const base = window.location.href.split("#")[0];
+    return base + "#share=" + packed;
+  }
+
+  function doExportLink() {
+    const payload = makeExportSelectedPreset();
+    if (!payload) { setShareStatus("Select a preset to export first."); return; }
+    const link = buildShareLinkFromExport(payload);
+    $("linkBox").value = link;
+    setShareStatus(`Made share link for preset "${payload.data.presetName}".`);
+  }
+
+  async function doCopyLink() {
+    const text = $("linkBox").value.trim();
+    if (!text) { setShareStatus("Nothing to copy yet. Make Share Link first."); return; }
+    try {
+      const ok = await copyToClipboard(text);
+      setShareStatus(ok ? "Copied link ✅" : "Clipboard not available—long-press and copy link manually.");
+    } catch {
+      setShareStatus("Clipboard not available—long-press and copy link manually.");
+    }
+  }
+
+  function doImportFromText(rawText) {
+    let obj;
+    try { obj = JSON.parse(rawText); }
+    catch { setShareStatus("Import failed: invalid JSON."); return false; }
+
+    const parsed = normalizeImportedExport(obj);
+    if (!parsed.ok) { setShareStatus("Import failed: " + parsed.reason); return false; }
+
+    const targetBank = ($("importTargetBank").value || getSelectedBankName()).trim();
+    if (!appState.banks[targetBank]) appState.banks[targetBank] = {};
+    appState.banks[targetBank][parsed.presetName] = parsed.preset;
+
+    saveState(appState);
+    refreshBankList();
+    refreshPresetList();
+    refreshImportTargetBankList();
+    setShareStatus(`Imported preset "${parsed.presetName}" into "${targetBank}".`);
+    return true;
+  }
+
+  function doImport() {
+    const raw = $("shareBox").value.trim();
+    if (!raw) { setShareStatus("Paste preset JSON first."); return; }
+    doImportFromText(raw);
+  }
+
+  function tryLoadShareFromHash() {
+    const h = window.location.hash || "";
+    const m = h.match(/^#share=(.+)$/);
+    if (!m) return;
+
+    const packed = m[1];
+    const json = LZ.decompressFromEncodedURIComponent(packed);
+    if (!json) {
+      setShareStatus("Share link found, but it couldn't be decoded.");
+      return;
+    }
+
+    try { $("shareBox").value = JSON.stringify(JSON.parse(json), null, 2); }
+    catch { $("shareBox").value = json; }
+
+    $("shareDetails").open = true;
+    scrollToPage(1);
+    setShareStatus("Share link detected — choose target bank + import mode, then press Import.");
+  }
+
+  // ---------------------------
+  // Frame Data Composer
+  // ---------------------------
+  function setActionsStatus() {
+    $("actionsDot").classList.toggle("on", activeFrameActions.size > 0);
+    $("actionsLabel").textContent = `${activeFrameActions.size} active`;
+  }
+
+  function getComposerMode() {
+    return $("composerMode").value || "add";
+  }
+
+  function getStartFrameOffset() {
+    const mode = $("startMode").value || "frame1";
+    if (mode === "frame1") return 1;
+    const beats = Math.max(1, parseInt($("beatsPerBar").value, 10) || 60);
+    const v = parseInt($("startFrame").value, 10);
+    if (!Number.isFinite(v) || v < 1) return 1;
+    return Math.min(v, beats);
+  }
+
+  function shiftedFrame(frame, beats, startFrame) {
+    const f = Math.floor(Number(frame));
+    if (!Number.isFinite(f) || f < 1) return null;
+    const b = Math.max(1, beats);
+    const s = Math.max(1, Math.min(startFrame, b));
+    return ((f - 1 + (s - 1)) % b) + 1;
+  }
+
+  function indicesFromFrames(frames, beats, startFrame) {
+    const out = [];
+    for (const f of frames) {
+      const sf = shiftedFrame(f, beats, startFrame);
+      if (sf == null) continue;
+      if (sf < 1 || sf > beats) continue;
+      out.push(sf - 1);
+    }
+    return out;
+  }
+
+  function clearPatternKeepBeat1() {
+    beatEnabled.fill(false);
+    if (beatEnabled.length > 0) beatEnabled[0] = true;
+  }
+
+  function findActionById(id) {
+    for (const charName of Object.keys(FRAME_LIBRARY)) {
+      for (const action of FRAME_LIBRARY[charName]) {
+        if (action.id === id) return action;
+      }
+    }
+    return null;
+  }
+
+  function recomputePatternFromActiveActions() {
+    const beats = Math.max(1, parseInt($("beatsPerBar").value, 10) || 60);
+    const startFrame = getStartFrameOffset();
+    clearPatternKeepBeat1();
+
+    for (const id of activeFrameActions) {
+      const action = findActionById(id);
+      if (!action) continue;
+      const idxs = indicesFromFrames(action.frames, beats, startFrame);
+      for (const idx of idxs) beatEnabled[idx] = true;
+    }
+
+    closeAllEditors();
+    syncGridUIFromState();
+  }
+
+  function renderFrameLibrary() {
+    const host = $("frameLibrary");
+    host.innerHTML = "";
+
+    const chars = Object.keys(FRAME_LIBRARY).sort((a,b)=>a.localeCompare(b));
+    for (const charName of chars) {
+      const details = document.createElement("details");
+      details.className = "card collapsible";
+      details.open = false;
+
+      const summary = document.createElement("summary");
+      summary.className = "summaryRow";
+      summary.innerHTML = `<span class="summaryTitle">${charName}</span><span class="summaryHint">Tap to expand</span>`;
+      details.appendChild(summary);
+
+      const chipRow = document.createElement("div");
+      chipRow.className = "chipRow";
+
+      for (const action of FRAME_LIBRARY[charName]) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip";
+        chip.textContent = `${action.label} (F${action.frames.join(",")})`;
+        chip.dataset.actionId = action.id;
+
+        chip.onclick = () => {
+          const mode = getComposerMode();
+          const id = action.id;
+
+          if (mode === "replace") {
+            activeFrameActions.clear();
+            activeFrameActions.add(id);
+          } else {
+            if (activeFrameActions.has(id)) activeFrameActions.delete(id);
+            else activeFrameActions.add(id);
+          }
+
+          for (const btn of chipRow.querySelectorAll(".chip")) {
+            const bid = btn.dataset.actionId;
+            btn.classList.toggle("active", activeFrameActions.has(bid));
+          }
+
+          setActionsStatus();
+          recomputePatternFromActiveActions();
+          // No auto-swipe back to Grid.
+        };
+
+        chip.classList.toggle("active", activeFrameActions.has(action.id));
+        chipRow.appendChild(chip);
+      }
+
+      details.appendChild(chipRow);
+      host.appendChild(details);
+    }
+  }
+
+  function updateStartFrameEnabled() {
+    const mode = $("startMode").value || "frame1";
+    $("startFrame").disabled = (mode !== "custom");
+    $("startFrame").style.opacity = (mode !== "custom") ? "0.6" : "1";
+  }
+
+  // ---------------------------
+  // Preset tools
+  // ---------------------------
+  function duplicateSelectedPreset() {
+    const bank = getSelectedBankName();
+    const selected = $("presetList").value;
+    if (!selected) { setShareStatus("Select a preset to duplicate."); return; }
+    const src = (appState.banks[bank] || {})[selected];
+    if (!src) { setShareStatus("Preset not found."); return; }
+
+    const base = selected + " Copy";
+    let name = base;
+    let n = 2;
+    while (appState.banks[bank][name]) name = `${base} ${n++}`;
+
+    appState.banks[bank][name] = JSON.parse(JSON.stringify(src));
+    saveState(appState);
+    refreshPresetList();
+    $("presetList").value = name;
+    setShareStatus(`Duplicated "${selected}" → "${name}".`);
+  }
+
+  function renameSelectedPreset() {
+    const bank = getSelectedBankName();
+    const selected = $("presetList").value;
+    const to = ($("renamePresetTo").value || "").trim();
+    if (!selected) { setShareStatus("Select a preset to rename."); return; }
+    if (!to) { setShareStatus("Type a new name first."); return; }
+    if (appState.banks[bank][to]) { setShareStatus("That name already exists in this bank."); return; }
+
+    appState.banks[bank][to] = appState.banks[bank][selected];
+    delete appState.banks[bank][selected];
+    saveState(appState);
+    refreshPresetList();
+    $("presetList").value = to;
+    $("renamePresetTo").value = "";
+    setShareStatus(`Renamed "${selected}" → "${to}".`);
+  }
+
+  // ---------------------------
+  // UI events
+  // ---------------------------
+  $("start").onclick = start;
+  $("stop").onclick = stop;
+
+  $("selectAll").onclick = () => setAll(true);
+  $("unselectAll").onclick = () => setAll(false);
+
+  $("applyGrid").onclick = () => { stop(); buildGrid(); };
+
+  $("freqDown").addEventListener("input", refreshDefaultPlaceholders);
+  $("freqBeat").addEventListener("input", refreshDefaultPlaceholders);
+
+  $("clearOverrides").onclick = clearOverrides;
+  $("clearColors").onclick = clearColors;
+
+  $("tapToggleMode").value = appState.tapToggle;
+  $("tapToggleMode").onchange = () => {
+    appState.tapToggle = $("tapToggleMode").value;
+    saveState(appState);
+  };
+
+  $("bankList").onchange = () => {
+    appState.selectedBank = $("bankList").value;
+    saveState(appState);
+    refreshPresetList();
+    refreshImportTargetBankList();
+    setShareStatus("");
+  };
+
+  $("createBank").onclick = () => {
+    const name = ($("newBankName").value || "").trim();
+    if (!name) return;
+    if (!appState.banks[name]) appState.banks[name] = {};
+    appState.selectedBank = name;
+    saveState(appState);
+
+    $("newBankName").value = "";
+    refreshBankList();
+    refreshPresetList();
+    refreshImportTargetBankList();
+    setShareStatus(`Created bank "${name}".`);
+  };
+
+  $("deleteBank").onclick = () => {
+    const name = getSelectedBankName();
+    if (Object.keys(appState.banks).length <= 1) { setShareStatus("Can't delete the last bank."); return; }
+    delete appState.banks[name];
+    appState.selectedBank = Object.keys(appState.banks)[0];
+    saveState(appState);
+    refreshBankList();
+    refreshPresetList();
+    refreshImportTargetBankList();
+    setShareStatus(`Deleted bank "${name}".`);
+  };
+
+  $("savePreset").onclick = () => {
+    const presetName = ($("presetName").value || "").trim();
+    if (!presetName) return;
+    const bank = getSelectedBankName();
+    if (!appState.banks[bank]) appState.banks[bank] = {};
+    appState.banks[bank][presetName] = capturePreset();
+    saveState(appState);
+    refreshPresetList();
+    setShareStatus(`Saved "${presetName}" to "${bank}".`);
+  };
+
+  $("duplicatePreset").onclick = duplicateSelectedPreset;
+  $("renamePresetBtn").onclick = renameSelectedPreset;
+
+  $("loadPreset").onclick = () => {
+    const bank = getSelectedBankName();
+    const presetName = $("presetList").value;
+    const p = (appState.banks[bank] || {})[presetName];
+    if (!p) return;
+    stop();
+    applyPresetToUI(p);
+    setShareStatus(`Loaded "${presetName}".`);
+    scrollToPage(0);
+  };
+
+  $("deletePreset").onclick = () => {
+    const bank = getSelectedBankName();
+    const presetName = $("presetList").value;
+    if (!presetName) return;
+    delete appState.banks[bank][presetName];
+    saveState(appState);
+    refreshPresetList();
+    setShareStatus(`Deleted preset "${presetName}".`);
+  };
+
+  $("exportBtn").onclick = doExportJSON;
+  $("copyBtn").onclick = doCopyJSON;
+  $("exportLinkBtn").onclick = doExportLink;
+  $("copyLinkBtn").onclick = doCopyLink;
+  $("importBtn").onclick = doImport;
+
+  $("presetNotes").addEventListener("input", () => { autosaveSelectedPresetIfAny(); });
+
+  $("clearActions").onclick = () => {
+    activeFrameActions.clear();
+    setActionsStatus();
+    recomputePatternFromActiveActions();
+    renderFrameLibrary();
+  };
+
+  $("startMode").addEventListener("change", () => {
+    updateStartFrameEnabled();
+    if (activeFrameActions.size > 0) recomputePatternFromActiveActions();
+  });
+
+  $("startFrame").addEventListener("input", () => {
+    if (activeFrameActions.size > 0) recomputePatternFromActiveActions();
+  });
+
+  // ---------------------------
+  // Init
+  // ---------------------------
+  setRunningUI(false);
+
+  refreshBankList();
+  refreshPresetList();
+  refreshImportTargetBankList();
+
+  updateStartFrameEnabled();
+  setActionsStatus();
+  renderFrameLibrary();
+
+  buildGrid();
+  setShareStatus("");
+  tryLoadShareFromHash();
+
+  updateStickyVisibility();
+  setControlsFloating(false); // start pinned (non-floating)
+</script>
+
+</body>
+</html>
