@@ -590,6 +590,7 @@
               <input id="cueText" type="text" placeholder="e.g. 1, 5, 12-14">
             </label>
             <button class="btn primary" id="applyCues">Set Cues</button>
+            <button class="btn" id="copyCueLink">Copy Link</button>
           </div>
 
           <div class="statusLine" id="cueStatus">Each cell is one frame. Frame 1 starts enabled by default.</div>
@@ -848,7 +849,9 @@
       body:
         "Type the frames that should click, separated by commas. Ranges work too: \"1, 5, 12-14\".\n\n" +
         "Frame 1 is the first frame of the loop. Cues past the loop length are ignored, so lengthen the loop first if needed.\n\n" +
-        "Setting cues replaces the current pattern (per-frame pitch overrides and colors are kept)."
+        "Setting cues replaces the current pattern (per-frame pitch overrides and colors are kept).\n\n" +
+        "Copy Link makes a link that opens this pattern directly: ?cues=1,5,41&loop=90 (plus fps and colors if set). " +
+        "Optional params: fps=60, colors=41:red,1-5:green (gray, red, yellow, green), name=Uair%20fastfall."
     },
     clickms: {
       title: "Why is Click ms 16.66 by default?",
@@ -2113,6 +2116,99 @@
   }
 
   // ---------------------------
+  // URL params: ?cues=1,5,41&loop=90&fps=60&colors=41:red&name=...
+  // ---------------------------
+  const URL_COLOR_KEYS = ["gray", "red", "yellow", "green"];
+
+  function framesToText(frames) {
+    const out = [];
+    for (let i = 0; i < frames.length; i++) {
+      let j = i;
+      while (j + 1 < frames.length && frames[j + 1] === frames[j] + 1) j++;
+      out.push(j > i ? `${frames[i]}-${frames[j]}` : `${frames[i]}`);
+      i = j;
+    }
+    return out.join(",");
+  }
+
+  function parseColorParam(text) {
+    const map = new Map();
+    for (const part of String(text || "").split(/[\s,]+/)) {
+      const m = part.match(/^(\d+)(?:-(\d+))?:([a-z]+)$/i);
+      if (!m || !URL_COLOR_KEYS.includes(m[3].toLowerCase())) continue;
+      const a = parseInt(m[1], 10), b = m[2] ? parseInt(m[2], 10) : a;
+      for (let f = Math.min(a, b); f <= Math.max(a, b); f++) if (f >= 1) map.set(f, m[3].toLowerCase());
+    }
+    return map;
+  }
+
+  function applyUrlParams() {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has("cues")) return false;
+    const parsed = parseCueText(q.get("cues"));
+    const status = $("cueStatus");
+    if (parsed.error) { status.textContent = "Link cues: " + parsed.error; return false; }
+
+    const fps = parseFloat(q.get("fps"));
+    if (Number.isFinite(fps) && fps > 0) { $("fps").value = String(fps); syncBpmFromFps(); }
+
+    const maxCue = parsed.frames.length ? parsed.frames[parsed.frames.length - 1] : 1;
+    const loop = parseInt(q.get("loop"), 10);
+    $("beatsPerBar").value = String(Number.isFinite(loop) && loop > 0 ? loop : Math.max(60, maxCue));
+    activeFrameActions.clear();
+    buildGrid();
+
+    const beats = beatEnabled.length;
+    const inLoop = parsed.frames.filter(f => f <= beats);
+    beatEnabled.fill(false);
+    for (const f of inLoop) beatEnabled[f - 1] = true;
+    for (const [f, c] of parseColorParam(q.get("colors"))) if (f <= beats) beatColor[f - 1] = c;
+    $("cueText").value = framesToText(inLoop);
+
+    const name = (q.get("name") || "").trim();
+    if (name) document.title = `${name} - Frametric`;
+    setActionsStatus();
+    renderFrameLibrary();
+    closeAllEditors();
+    syncGridUIFromState();
+    const dropped = parsed.frames.length - inLoop.length;
+    status.textContent = (name ? `${name}: ` : "Loaded from link: ") +
+      `cues on ${inLoop.map(f => "F" + f).join(", ")} in a ${beats}-frame loop.` +
+      (dropped ? ` ${dropped} past the loop ignored.` : "");
+    const timing = status.closest("details");
+    if (timing) timing.open = true;
+    return true;
+  }
+
+  function buildCueLink() {
+    const frames = [];
+    beatEnabled.forEach((on, i) => { if (on) frames.push(i + 1); });
+    const q = new URLSearchParams();
+    q.set("cues", framesToText(frames));
+    q.set("loop", String(beatEnabled.length));
+    const fps = parseFloat($("fps").value);
+    if (Number.isFinite(fps) && fps !== 60) q.set("fps", String(fps));
+    const byColor = new Map();
+    beatColor.forEach((c, i) => {
+      if (URL_COLOR_KEYS.includes(c)) { if (!byColor.has(c)) byColor.set(c, []); byColor.get(c).push(i + 1); }
+    });
+    const colorParts = [];
+    for (const [c, fs] of byColor) for (const r of framesToText(fs).split(",")) colorParts.push(`${r}:${c}`);
+    if (colorParts.length) q.set("colors", colorParts.join(","));
+    const name = new URLSearchParams(window.location.search).get("name");
+    if (name) q.set("name", name);
+    const base = window.location.href.split(/[?#]/)[0];
+    return base + "?" + q.toString().replace(/%2C/g, ",").replace(/%3A/g, ":");
+  }
+
+  async function doCopyCueLink() {
+    const link = buildCueLink();
+    let ok = false;
+    try { ok = await copyToClipboard(link); } catch {}
+    $("cueStatus").textContent = ok ? "Copied link to this pattern." : "Couldn't copy automatically: " + link;
+  }
+
+  // ---------------------------
   // Frame Data Composer
   // ---------------------------
   function setActionsStatus() {
@@ -2550,6 +2646,7 @@
 
   $("fps").addEventListener("input", syncBpmFromFps);
   $("applyCues").onclick = applyCuesFromText;
+  $("copyCueLink").onclick = doCopyCueLink;
   $("cueText").addEventListener("keydown", (e) => { if (e.key === "Enter") applyCuesFromText(); });
   $("libChar").addEventListener("change", () => { libCharTouched = true; renderFrameLibrary(); });
   $("libFilter").addEventListener("input", renderFrameLibrary);
@@ -2577,6 +2674,7 @@
   setShareStatus("");
   tryLoadShareFromHash();
   syncFpsFromBpm();
+  applyUrlParams();
 
   updateStickyVisibility();
   setControlsFloating(false); // start pinned (non-floating)
