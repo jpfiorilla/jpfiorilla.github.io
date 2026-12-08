@@ -851,7 +851,8 @@
         "Frame 1 is the first frame of the loop. Cues past the loop length are ignored, so lengthen the loop first if needed.\n\n" +
         "Setting cues replaces the current pattern (per-frame pitch overrides and colors are kept).\n\n" +
         "Copy Link makes a link that opens this pattern directly: ?cues=1,5,41&loop=90 (plus fps and colors if set). " +
-        "Optional params: fps=60, colors=41:red,1-5:green (gray, red, yellow, green), name=Uair%20fastfall."
+        "Optional params: fps=60, colors=41:red,1-5:green (gray, red, yellow, green), hz=1:1500,41:600 (pitch per frame), " +
+        "bend=1:12,41:-12 (pitch sweep per frame in semitones, up or down; bent cues ring ~3.5 frames), name=Uair%20fastfall."
     },
     clickms: {
       title: "Why is Click ms 16.66 by default?",
@@ -1253,6 +1254,7 @@
   let beatEnabled = [];
   let beatOverrideHz = [];
   let beatColor = [];
+  let beatBend = [];    // per-frame pitch sweep in semitones (e.g. 12 = up an octave), or null
   let beatSound = [];   // per-frame sound name (from "Your sounds"), or null for the click
   let cellRefs = [];
 
@@ -1536,6 +1538,22 @@
     }
   }
 
+  // A sweep needs more than one frame to be heard as a bend, so bent cues last ~3.5 frames.
+  const BEND_SEC = 0.06;
+  function playBend(time, freq, semis) {
+    const volume = parseFloat($("volume").value);
+    const vol = Number.isFinite(volume) ? Math.max(0.0001, Math.min(1, volume)) : 0.6;
+    const osc = audioCtx.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, time);
+    osc.frequency.exponentialRampToValueAtTime(freq * Math.pow(2, semis / 12), time + BEND_SEC);
+    const g = envGain(time, BEND_SEC, vol);
+    osc.connect(g);
+    g.connect(audioCtx.destination);
+    osc.start(time);
+    osc.stop(time + BEND_SEC + 0.01);
+  }
+
   function click(time, freqHz) {
     const style = ($("clickStyle")?.value || "beep");
     playClickStyle(style, time, freqHz);
@@ -1549,7 +1567,10 @@
     while (nextTime < audioCtx.currentTime + ahead) {
       if (beatEnabled[beatIndex]) {
         const snd = beatSound[beatIndex];
-        if (!(snd && playSample(snd, nextTime))) click(nextTime, effectiveFreqForBeat(beatIndex));
+        const bend = beatBend[beatIndex];
+        if (snd && playSample(snd, nextTime)) {}
+        else if (Number.isFinite(bend) && bend !== 0) playBend(nextTime, effectiveFreqForBeat(beatIndex), bend);
+        else click(nextTime, effectiveFreqForBeat(beatIndex));
       }
       nextTime += spb;
       beatIndex = (beatIndex + 1) % beatEnabled.length;
@@ -1816,6 +1837,7 @@
     beatOverrideHz = new Array(safeBeats).fill(null);
     beatColor = new Array(safeBeats).fill("none");
     beatSound = new Array(safeBeats).fill(null);
+    beatBend = new Array(safeBeats).fill(null);
 
     if (safeBeats > 0) beatEnabled[0] = true;
 
@@ -1913,6 +1935,7 @@
       overrides: beatOverrideHz,
       colors: beatColor,
       sounds: beatSound,
+      bends: beatBend,
       notes: ($("presetNotes").value || "").trim()
     };
   }
@@ -1952,6 +1975,8 @@
     beatColor = beatColor.slice(0, beatEnabled.length);
     beatSound = Array.isArray(p.sounds) ? p.sounds.slice(0, beatEnabled.length) : [];
     while (beatSound.length < beatEnabled.length) beatSound.push(null);
+    beatBend = Array.isArray(p.bends) ? p.bends.slice(0, beatEnabled.length) : [];
+    while (beatBend.length < beatEnabled.length) beatBend.push(null);
     refreshSoundSelects();
 
     if (beatEnabled.length > 0 && !beatEnabled.some(Boolean)) beatEnabled[0] = true;
@@ -2131,15 +2156,33 @@
     return out.join(",");
   }
 
-  function parseColorParam(text) {
+  // "41:red,1-5:green" -> Map(frame -> value); readValue returns undefined to skip a bad entry.
+  function parseFrameMap(text, readValue) {
     const map = new Map();
     for (const part of String(text || "").split(/[\s,]+/)) {
-      const m = part.match(/^(\d+)(?:-(\d+))?:([a-z]+)$/i);
-      if (!m || !URL_COLOR_KEYS.includes(m[3].toLowerCase())) continue;
+      const m = part.match(/^(\d+)(?:-(\d+))?:(.+)$/);
+      if (!m) continue;
+      const v = readValue(m[3]);
+      if (v === undefined) continue;
       const a = parseInt(m[1], 10), b = m[2] ? parseInt(m[2], 10) : a;
-      for (let f = Math.min(a, b); f <= Math.max(a, b); f++) if (f >= 1) map.set(f, m[3].toLowerCase());
+      for (let f = Math.min(a, b); f <= Math.max(a, b); f++) if (f >= 1) map.set(f, v);
     }
     return map;
+  }
+  const readColor = (v) => URL_COLOR_KEYS.includes(v.toLowerCase()) ? v.toLowerCase() : undefined;
+  const readNumber = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : undefined; };
+
+  // Frame -> value map back to "1:12,41:-12" (runs of equal values collapse to ranges).
+  function frameMapToText(values) {
+    const byValue = new Map();
+    values.forEach((v, i) => {
+      if (v === null || v === undefined || v === "none" || (typeof v === "number" && !Number.isFinite(v))) return;
+      if (!byValue.has(v)) byValue.set(v, []);
+      byValue.get(v).push(i + 1);
+    });
+    const parts = [];
+    for (const [v, fs] of byValue) for (const r of framesToText(fs).split(",")) parts.push(`${r}:${v}`);
+    return parts.join(",");
   }
 
   function applyUrlParams() {
@@ -2162,7 +2205,9 @@
     const inLoop = parsed.frames.filter(f => f <= beats);
     beatEnabled.fill(false);
     for (const f of inLoop) beatEnabled[f - 1] = true;
-    for (const [f, c] of parseColorParam(q.get("colors"))) if (f <= beats) beatColor[f - 1] = c;
+    for (const [f, c] of parseFrameMap(q.get("colors"), readColor)) if (f <= beats) beatColor[f - 1] = c;
+    for (const [f, hz] of parseFrameMap(q.get("hz"), readNumber)) if (f <= beats && hz > 0) beatOverrideHz[f - 1] = hz;
+    for (const [f, st] of parseFrameMap(q.get("bend"), readNumber)) if (f <= beats) beatBend[f - 1] = st;
     $("cueText").value = framesToText(inLoop);
 
     const name = (q.get("name") || "").trim();
@@ -2188,13 +2233,12 @@
     q.set("loop", String(beatEnabled.length));
     const fps = parseFloat($("fps").value);
     if (Number.isFinite(fps) && fps !== 60) q.set("fps", String(fps));
-    const byColor = new Map();
-    beatColor.forEach((c, i) => {
-      if (URL_COLOR_KEYS.includes(c)) { if (!byColor.has(c)) byColor.set(c, []); byColor.get(c).push(i + 1); }
-    });
-    const colorParts = [];
-    for (const [c, fs] of byColor) for (const r of framesToText(fs).split(",")) colorParts.push(`${r}:${c}`);
-    if (colorParts.length) q.set("colors", colorParts.join(","));
+    const colors = frameMapToText(beatColor.map(c => URL_COLOR_KEYS.includes(c) ? c : null));
+    if (colors) q.set("colors", colors);
+    const hz = frameMapToText(beatOverrideHz);
+    if (hz) q.set("hz", hz);
+    const bend = frameMapToText(beatBend.map(b => (Number.isFinite(b) && b !== 0) ? b : null));
+    if (bend) q.set("bend", bend);
     const name = new URLSearchParams(window.location.search).get("name");
     if (name) q.set("name", name);
     const base = window.location.href.split(/[?#]/)[0];
